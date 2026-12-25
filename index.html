@@ -1095,6 +1095,7 @@ function buildTreeShadows(){
 function buildRocks(){
   const parts=[];
   const base=new THREE.IcosahedronGeometry(1,0);
+  const baseHi=new THREE.IcosahedronGeometry(1,1);   // big stones get real facets, not four flat planes
   const m4=new THREE.Matrix4(), q=new THREE.Quaternion(), sc=new THREE.Vector3(), tr=new THREE.Vector3(), e=new THREE.Euler();
   for(let i=0;i<150;i++){
     const x=rand(-HALF+5, HALF-5), z=rand(-HALF+5, HALF-5);
@@ -1108,11 +1109,11 @@ function buildRocks(){
     const h=terrainHeight(x,z);
     const big = rng()<0.13;
     const s = big? rand(1.0,1.9) : rand(0.35,0.95);
-    m4.compose(tr.set(x,h+s*0.35,z), q.setFromEuler(e.set(rand(0,3),rand(0,3),rand(0,3))), sc.set(s*rand(0.8,1.4), s*rand(0.6,1.0), s*rand(0.8,1.4)));
+    m4.compose(tr.set(x,h+s*0.20,z), q.setFromEuler(e.set(rand(0,3),rand(0,3),rand(0,3))), sc.set(s*rand(0.8,1.3), s*rand(0.55,0.95), s*rand(0.8,1.3)));
     // forest stone: warm grey-brown with moss and damp, never chalk
     const rp = rng();
-    const rcol = rp<0.30 ? 0x4f5344 : (rp<0.62 ? 0x5e594c : 0x6b6152);
-    parts.push({geo:base, matrix:m4.clone(), color: rcol, jitter:0.30});
+    const rcol = rp<0.30 ? 0x44483b : (rp<0.62 ? 0x514c40 : 0x5c5346);
+    parts.push({geo: big? baseHi : base, matrix:m4.clone(), color: rcol, jitter:0.34});
     if(big && s>1.4) COLLIDERS.push({x, z, r:s*0.8});
   }
   // pebbles and small stones along the river banks
@@ -1350,6 +1351,7 @@ function buildCave(){
   // ---- rocky hill built from packed boulders ----
   const parts=[];
   const base=new THREE.IcosahedronGeometry(1,0);
+  const baseHi=new THREE.IcosahedronGeometry(1,1);   // big stones get real facets, not four flat planes
   const rock=(x,y,z,sx,sy,sz,color,jit)=>{
     m4.compose(tr.set(x,y,z), q.setFromEuler(e.set(rand(0,3),rand(0,3),rand(0,3))), sc.set(sx,sy,sz));
     parts.push({geo:base, matrix:m4.clone(), color, jitter:jit});
@@ -2517,7 +2519,7 @@ function addBacklight(m, amount, power){
 }
 
 function makeLeafTexture(kind){
-  const S = 64, cv = document.createElement('canvas');
+  const S = 128, cv = document.createElement('canvas');
   cv.width = cv.height = S;
   const c = cv.getContext('2d');
   c.clearRect(0, 0, S, S);
@@ -2527,43 +2529,50 @@ function makeLeafTexture(kind){
     // mostly opaque even in the small mip levels (alpha test would erase it otherwise)
     c.strokeStyle = '#eef4e6';
     c.lineCap = 'round';
-    for(let i=0;i<34;i++){
-      const t = i/33, y = 3 + t*58, len = 26*(1-0.30*t) + rnd()*6;
-      const a = 0.30 + rnd()*0.34;
-      c.lineWidth = 3.0 + rnd()*2.2;
+    for(let i=0;i<70;i++){
+      const t = i/69, y = 4 + t*120, len = 52*(1-0.30*t) + rnd()*12;
+      const a = 0.28 + rnd()*0.36;
+      c.lineWidth = 3.0 + rnd()*2.4;
       for(const s2 of [-1,1]){
         c.beginPath();
-        c.moveTo(32, y);
-        c.lineTo(32 + s2*len*Math.cos(a), y + len*Math.sin(a)*0.9);
+        c.moveTo(64, y);
+        c.lineTo(64 + s2*len*Math.cos(a), y + len*Math.sin(a)*0.9);
         c.stroke();
       }
     }
     c.fillStyle = '#eef4e6';
-    c.fillRect(28, 1, 8, 62);
+    c.fillRect(58, 2, 12, 124);
   } else {
-    // a lobed leaf mass: leaves around the rim give the card a leaf-cluster outline,
-    // and enough overlap keeps coverage high for the mip chain
-    const leaves = [];
-    for(let i=0;i<13;i++){
-      const a = (i/13)*Math.PI*2 + rnd()*0.35;
-      const r = 13 + rnd()*6;
-      leaves.push([32+Math.cos(a)*r, 32+Math.sin(a)*r*0.9, 7+rnd()*4, 5+rnd()*3, a]);
-    }
-    for(let i=0;i<9;i++){
-      const a = rnd()*Math.PI*2, r = Math.sqrt(rnd())*12;
-      leaves.push([32+Math.cos(a)*r, 32+Math.sin(a)*r, 8+rnd()*5, 6+rnd()*4, rnd()*3]);
-    }
-    for(const L of leaves){
-      c.fillStyle = 'rgba(240,246,230,'+(0.90 + rnd()*0.10).toFixed(3)+')';
+    // a leaf CLUSTER, not a leaf blob: many small pointed leaves spread over the
+    // card with real gaps between them, so at two paces the silhouette is leaves
+    // and the interior has holes instead of one flat green sheet
+    const leaf = (x, y, len, wid, rot)=>{
+      c.save(); c.translate(x, y); c.rotate(rot);
+      c.fillStyle = 'rgba(242,248,232,'+(0.86 + rnd()*0.14).toFixed(3)+')';
       c.beginPath();
-      c.ellipse(L[0], L[1], L[2], L[3], L[4], 0, Math.PI*2);
-      c.fill();
+      c.moveTo(0, -len*0.5);
+      c.quadraticCurveTo(wid, -len*0.1, 0, len*0.5);
+      c.quadraticCurveTo(-wid, -len*0.1, 0, -len*0.5);
+      c.closePath(); c.fill();
+      c.restore();
+    };
+    // rim first: the outline of the cluster is what reads against the sky
+    for(let i=0;i<30;i++){
+      const a = (i/30)*Math.PI*2 + rnd()*0.22;
+      const r = 42 + rnd()*15;
+      leaf(64+Math.cos(a)*r, 64+Math.sin(a)*r*0.92, 18+rnd()*10, 6+rnd()*4, a + Math.PI*0.5 + (rnd()-0.5)*0.5);
     }
+    // and a fill of smaller ones inside
+    for(let i=0;i<52;i++){
+      const a = rnd()*Math.PI*2, r = Math.sqrt(rnd())*50;
+      leaf(64+Math.cos(a)*r, 64+Math.sin(a)*r*0.92, 15+rnd()*11, 5+rnd()*4, rnd()*6.28);
+    }
+    // gaps: a canopy has sky in it
     c.globalCompositeOperation = 'destination-out';
-    for(let i=0;i<14;i++){
-      const a = rnd()*Math.PI*2, r = 8 + rnd()*18;
+    for(let i=0;i<10;i++){
+      const a = rnd()*Math.PI*2, r = 20 + rnd()*42;
       c.beginPath();
-      c.ellipse(32+Math.cos(a)*r, 32+Math.sin(a)*r, 3+rnd()*3.5, 3+rnd()*3.5, 0, 0, Math.PI*2);
+      c.ellipse(64+Math.cos(a)*r, 64+Math.sin(a)*r, 3.0+rnd()*4, 3.0+rnd()*4, 0, 0, Math.PI*2);
       c.fill();
     }
     c.globalCompositeOperation = 'source-over';
@@ -3519,8 +3528,12 @@ function buildCharacter(){
   const M = {
     coat:  _mat(0x5d6a48),
     coat2: _mat(0x46523a),
+    coat3: _mat(0x6d7a55),
     pants: _mat(0x39422e),
     skin:  _mat(0xb08a67),
+    skin2: _mat(0xc39a75),
+    glove: _mat(0x3b2f24),
+    hair:  _mat(0x2e2419),
     boot:  _mat(0x2b2620),
     metal: _mat(0x33383c),
     wood:  _mat(0x5a3b23),
@@ -3556,17 +3569,47 @@ function buildCharacter(){
   box(0.30, 0.20, 0.22, M.pants, 0, 0.01, 0, hips);
 
   const chest = new THREE.Group(); chest.position.y = 0.10; hips.add(chest);
-  box(0.35, 0.30, 0.24, M.coat,  0, 0.12, 0, chest);   // waist, narrower than the shoulders
-  box(0.49, 0.32, 0.27, M.coat,  0, 0.40, 0, chest);   // chest and shoulders
-  box(0.32, 0.10, 0.25, M.coat2, 0, 0.23, 0, chest);   // a belt line to break the block
-  box(0.29, 0.32, 0.16, M.strap, 0, 0.35, 0.20, chest); // small pack on the back
+  // a rounded torso, not a crate: elliptical cross-section, widest at the shoulders
+  const torso = cyl(0.150, 0.140, 0.30, 10, M.coat, 0, 0.11, 0, chest);
+  torso.scale.z = 0.66;
+  const ribcage = cyl(0.232, 0.150, 0.36, 10, M.coat, 0, 0.41, 0, chest);
+  ribcage.scale.z = 0.64;
+  // deltoid mass over each shoulder, so the arm grows out of a shoulder instead of a slab
+  for(const side of [-1,1]){
+    const d = new THREE.Mesh(new THREE.SphereGeometry(0.092, 8, 6), M.coat);
+    d.position.set(side*0.205, 0.50, 0); d.scale.set(1.0, 0.85, 0.95);
+    d.castShadow = true; chest.add(d);
+  }
+  // jacket: collar, front opening, two pockets
+  const collar = cyl(0.088, 0.115, 0.10, 10, M.coat2, 0, 0.60, 0, chest);
+  collar.scale.z = 0.82;
+  const lapelL = box(0.055, 0.20, 0.03, M.coat2, -0.045, 0.47, -0.135, chest);
+  lapelL.rotation.z = 0.13;
+  const lapelR = box(0.055, 0.20, 0.03, M.coat2,  0.045, 0.47, -0.135, chest);
+  lapelR.rotation.z = -0.13;
+  box(0.028, 0.42, 0.02, M.coat3, 0, 0.30, -0.140, chest);   // the zip line
+  box(0.10, 0.075, 0.025, M.coat2, -0.115, 0.16, -0.125, chest); // pocket flaps
+  box(0.10, 0.075, 0.025, M.coat2,  0.115, 0.16, -0.125, chest);
+  box(0.325, 0.075, 0.235, M.strap, 0, 0.245, 0, chest);     // belt
+  box(0.26, 0.30, 0.14, M.strap, 0, 0.36, 0.185, chest);     // small pack on the back
 
   const neck = new THREE.Group(); neck.position.y = 0.55; chest.add(neck);
-  cyl(0.055, 0.065, 0.09, 6, M.skin, 0, 0.02, 0, neck);
+  cyl(0.055, 0.068, 0.09, 8, M.skin, 0, 0.02, 0, neck);
   const head = new THREE.Group(); head.position.y = 0.13; neck.add(head);
-  box(0.175, 0.20, 0.19, M.skin, 0, 0.02, 0, head);
-  box(0.19, 0.07, 0.20, M.coat2, 0, 0.13, 0, head);    // cap crown
-  box(0.19, 0.025, 0.09, M.coat2, 0, 0.10, -0.13, head); // cap brim
+  const skull = box(0.168, 0.185, 0.180, M.skin, 0, 0.02, 0, head);
+  skull.geometry.translate(0,0,0);
+  box(0.135, 0.085, 0.160, M.skin, 0, -0.075, -0.008, head);   // jaw, narrower than the skull
+  box(0.150, 0.140, 0.030, M.skin2, 0, 0.005, -0.092, head);   // face plane, catches the light
+  box(0.155, 0.022, 0.030, M.skin,  0, 0.062, -0.090, head);   // brow
+  box(0.032, 0.055, 0.040, M.skin2, 0, 0.005, -0.108, head);   // nose
+  box(0.024, 0.014, 0.012, M.hair, -0.042, 0.030, -0.104, head); // eyes
+  box(0.024, 0.014, 0.012, M.hair,  0.042, 0.030, -0.104, head);
+  box(0.020, 0.045, 0.030, M.skin, -0.090, 0.010, 0.005, head); // ears
+  box(0.020, 0.045, 0.030, M.skin,  0.090, 0.010, 0.005, head);
+  box(0.176, 0.045, 0.186, M.hair, 0, 0.100, 0.004, head);      // hair under the cap
+  const capTop = cyl(0.092, 0.098, 0.070, 10, M.coat2, 0, 0.145, 0.004, head);
+  capTop.scale.z = 1.04;
+  box(0.178, 0.022, 0.088, M.coat2, 0, 0.112, -0.126, head);    // cap brim
 
   // arms: shoulder pivot at the top of the chest
   const arms = {};
@@ -3574,10 +3617,12 @@ function buildCharacter(){
     const sh = new THREE.Group();
     sh.position.set(side*0.240, 0.45, 0);
     chest.add(sh);
-    cyl(0.055, 0.062, 0.30, 6, M.coat, 0, -0.15, 0, sh);
+    cyl(0.058, 0.064, 0.30, 8, M.coat, 0, -0.15, 0, sh);
     const el = new THREE.Group(); el.position.y = -0.30; sh.add(el);
-    cyl(0.046, 0.052, 0.28, 6, M.coat, 0, -0.14, 0, el);
-    box(0.085, 0.10, 0.07, M.skin, 0, -0.31, 0, el);   // hand
+    cyl(0.048, 0.054, 0.28, 8, M.coat, 0, -0.14, 0, el);
+    cyl(0.056, 0.050, 0.055, 8, M.coat2, 0, -0.265, 0, el);  // cuff
+    box(0.082, 0.095, 0.072, M.glove, 0, -0.322, 0, el);      // gloved hand
+    box(0.030, 0.045, 0.060, M.glove, -0.048, -0.300, -0.012, el); // thumb
     arms[side<0?'l':'r'] = {sh:sh, el:el};
   }
 
@@ -3587,11 +3632,15 @@ function buildCharacter(){
     const hp = new THREE.Group();
     hp.position.set(side*0.105, -0.04, 0);
     hips.add(hp);
-    cyl(0.090, 0.100, 0.40, 6, M.pants, 0, -0.20, 0, hp);
+    cyl(0.092, 0.102, 0.40, 8, M.pants, 0, -0.20, 0, hp);
     const kn = new THREE.Group(); kn.position.y = -0.40; hp.add(kn);
-    cyl(0.070, 0.080, 0.36, 6, M.pants, 0, -0.18, 0, kn);
+    const knee = new THREE.Mesh(new THREE.SphereGeometry(0.072, 8, 6), M.pants);
+    knee.position.y = 0.0; knee.castShadow = true; kn.add(knee);
+    cyl(0.068, 0.082, 0.36, 8, M.pants, 0, -0.18, 0, kn);
     const ft = new THREE.Group(); ft.position.y = -0.36; kn.add(ft);
-    box(0.115, 0.09, 0.27, M.boot, 0, -0.035, -0.055, ft);
+    box(0.112, 0.075, 0.215, M.boot, 0, -0.020, -0.040, ft);       // boot upper
+    box(0.118, 0.030, 0.265, M.boot, 0, -0.062, -0.052, ft);       // sole
+    box(0.104, 0.048, 0.070, M.boot, 0, -0.028, -0.150, ft);       // toe cap
     legs[side<0?'l':'r'] = {hip:hp, knee:kn, foot:ft};
   }
 
@@ -3610,16 +3659,16 @@ function buildCharacter(){
   box(0.03, 0.05, 0.06, M.metal, 0, 0.06, 0.02, rifle);        // scope mount
 
   // resting pose: both hands on the rifle
-  arms.r.sh.rotation.set(-0.52, 0.16, -0.42);
-  arms.r.el.rotation.set(-0.95, 0, 0);
-  arms.l.sh.rotation.set(-0.88, -0.16, 0.56);
-  arms.l.el.rotation.set(-1.35, 0, 0);
+  arms.r.sh.rotation.set(-0.34, 0.10, -0.16);
+  arms.r.el.rotation.set(-1.05, 0, 0);
+  arms.l.sh.rotation.set(-0.46, -0.10, 0.18);
+  arms.l.el.rotation.set(-1.30, 0, 0);
 
   CHR.root = root; CHR.body = body; CHR.hips = hips; CHR.chest = chest;
   CHR.head = head; CHR.arms = arms; CHR.legs = legs; CHR.rifle = rifle;
   CHR.rest = {
-    r:{sh:[-0.52,0.16,-0.42], el:[-0.95,0,0]},
-    l:{sh:[-0.88,-0.16,0.56], el:[-1.35,0,0]}
+    r:{sh:[-0.34,0.10,-0.16], el:[-1.05,0,0]},
+    l:{sh:[-0.46,-0.10,0.18], el:[-1.30,0,0]}
   };
   scene.add(root);
   return root;
@@ -5609,14 +5658,14 @@ window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', ()=>setTimeout(resize,150));
 
 // lights
-const hemi = new THREE.HemisphereLight(0xbdd3e2, 0x5c6440, 0.66);
+const hemi = new THREE.HemisphereLight(0xbdd3e2, 0x5c6440, 0.46);
 scene.add(hemi);
 // a phone screen in daylight turns a crushed shadow into mud, so the floor of the
 // exposure is held up a little: enough to keep a dark stand readable, not enough to
 // flatten the mood
-const amb = new THREE.AmbientLight(0x55604f, 0.46);   // shadows must read dark green, never black
+const amb = new THREE.AmbientLight(0x55604f, 0.26);   // shadows must read dark green, never black
 scene.add(amb);
-const sun = new THREE.DirectionalLight(0xffdcb0, 1.20);   // low and warm
+const sun = new THREE.DirectionalLight(0xffe0bb, 1.85);   // low and warm: the light has to beat the fill or nothing casts
 sun.position.copy(SUN_OFFSET);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048,2048);
