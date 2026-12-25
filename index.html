@@ -4108,6 +4108,8 @@ function fire(){
   if(WPN.reloadT > 0 || WPN.cool > 0) return false;
   if(WPN.mag <= 0){ startReload(); return false; }
   WPN.mag--; WPN.shots++;
+  // fire the crack on the trigger pull, not on the next frame
+  if(window.game && window.game.audio && game.audio.shot) game.audio.shot();
   WPN.cool = WPN.rate;
   WPN.recoil = 1;
   WPN.flash = 0.07;
@@ -6322,7 +6324,8 @@ window.game = {
     if(!w && window.game && window.game.weapons) w = window.game.weapons;
     if(w){
       var t = AU.ctx.currentTime;
-      if(w.shots > last.shots) shot(t + 0.01);
+      // the shot is fired by the weapon itself, through AU.shot(), so the crack
+      // lands on the trigger pull instead of on the next frame
       if(w.reloadT > 0 && last.reloadT <= 0) reload(t + 0.01);
       last.shots = w.shots; last.reloadT = w.reloadT;
     }
@@ -6420,6 +6423,12 @@ window.game = {
     } catch(e){ AU.err = 'render ' + name + ': ' + (e && e.message || e); }
     AU.ctx = oldCtx; B = oldB; AMB.on = oldAmb; AU.n = oldN;
     return off.startRendering().then(function(b){ return { name:name, wav:encodeWav(b) }; });
+  };
+  AU.shot = function(at){
+    if(!AU.on || !AU.ctx) return 0;
+    var t = AU.ctx.currentTime;
+    try { shot(typeof at === 'number' ? at : t); } catch(e){ AU.err = 'shot: ' + (e && e.message || e); }
+    return +((AU.ctx.currentTime - t) * 1000).toFixed(2);
   };
   AU.rr = rr;
   AU.animals = function(){
