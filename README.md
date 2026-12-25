@@ -1,10 +1,6 @@
 # Forest
 
-A first-person open-world forest hunting game that runs in the browser.
-
-## What it is
-
-One self-contained HTML file. No assets, no CDN, no network calls. Everything the game needs is inside `index.html`.
+A first-person open-world forest hunting game that runs in the browser. It is one self-contained HTML file, built on three.js r144, with CC-BY animal models and CC0 environment assets inlined into it. No CDN and no network calls at runtime. See [CREDITS.md](CREDITS.md) for the model, engine and asset licences.
 
 ## Play it
 
