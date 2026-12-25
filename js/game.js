@@ -1158,6 +1158,81 @@ function buildSea(){
   return {mesh:mesh, mat:mat};
 }
 
+// ---------- river bed ----------
+// The water surface is translucent at the edges, so something has to be under it that
+// is not grass: a shallow U of sand and gravel laid along the same samples, sand at the
+// rim, darker gravel in the channel, plus stones along both banks. It skips the cave
+// footprint exactly as the water quads do, or the cave gets a sand floor.
+function buildRiverBed(){
+  const N=RIVER_SAMPLES.length-1, cols=8;
+  const pos=[], col=[], idx=[];
+  // wet sand under water, not beach sand in sun: the first pass was pale enough to read
+  // as a beach strip lying in front of the river
+  const cSand=new THREE.Color(0x6f6551), cGrav=new THREE.Color(0x50493c), cWet=new THREE.Color(0x3f3a2e);
+  const frame=(i)=>{
+    const s=RIVER_SAMPLES[i];
+    const s0=RIVER_SAMPLES[Math.max(0,i-1)], s1=RIVER_SAMPLES[Math.min(N,i+1)];
+    let tx=s1[0]-s0[0], tz=s1[1]-s0[1];
+    const tl=Math.hypot(tx,tz)||1; tx/=tl; tz/=tl;
+    return [s, -tz, tx];                       // sample, normal x, normal z
+  };
+  for(let i=0;i<=N;i++){
+    const [s,nx,nz]=frame(i);
+    const base=riverLevel(s[2]);
+    for(let j=0;j<=cols;j++){
+      const f=j/cols*2-1, af=Math.abs(f);
+      const w=riverHW(s[2])*0.88*f;   // narrower than the water, so the surface covers it
+      const px=s[0]+nx*w, pz=s[1]+nz*w;
+      // never float above the ground: on the bank the sand lies on the terrain, in the
+      // channel it lies just under the water surface, whichever is lower
+      const y=Math.min(base - 0.10 - 0.20*(1.0-af*af), terrainHeight(px,pz)+0.02);
+      pos.push(px, y, pz);
+      const n=hash2(i*13+7, j*5+3);
+      const cc=cSand.clone().lerp(af>0.55? cWet : cGrav, af>0.55? 0.30 : 0.25+0.45*n);
+      col.push(cc.r,cc.g,cc.b);
+    }
+  }
+  for(let i=0;i<N;i++)for(let j=0;j<cols;j++){
+    const a=i*(cols+1)+j, b=a+1, c2=a+cols+1, d=c2+1;
+    const mx=(pos[a*3]+pos[d*3])*0.5, mz=(pos[a*3+2]+pos[d*3+2])*0.5;
+    if(Math.hypot(mx-CAVE.x, mz-CAVE.z) < CAVE.rx*1.18) continue;
+    // sand belongs in the channel, not painted across the meadow: drop any quad whose
+    // ground is already above the water line
+    if(terrainHeight(mx,mz) > riverLevel(RIVER_SAMPLES[i][2]) - 0.02) continue;
+    idx.push(a,c2,b, b,c2,d);
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col,3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  const mesh=new THREE.Mesh(g, new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide,
+    polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-4}));
+  mesh.name='riverbed';
+
+  const parts=[];
+  const bb=new THREE.IcosahedronGeometry(1,0);
+  const m4=new THREE.Matrix4(), q=new THREE.Quaternion(), e=new THREE.Euler(), tr=new THREE.Vector3(), sc=new THREE.Vector3();
+  for(let k=0;k<130;k++){
+    const i=Math.floor(srnd()*N);
+    const [s,nx,nz]=frame(i);
+    const f=(srnd()*2-1)*1.06;
+    const x=s[0]+nx*riverHW(s[2])*f, z=s[1]+nz*riverHW(s[2])*f;
+    if(Math.hypot(x-CAVE.x, z-CAVE.z) < CAVE.rx*1.18) continue;
+    const sz2=0.14+srnd()*0.32;
+    m4.compose(tr.set(x, riverLevel(s[2])-0.14+sz2*0.2, z),
+               q.setFromEuler(e.set(srnd()*3, srnd()*3, srnd()*3)),
+               sc.set(sz2*(1+srnd()*0.7), sz2*0.55, sz2*(1+srnd()*0.7)));
+    parts.push({geo:bb, matrix:m4.clone(), color: srnd()<0.5?0x7a7263:0x8d8571, jitter:0.22});
+  }
+  if(parts.length){
+    const stones=new THREE.Mesh(mergeParts(parts), new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true}));
+    stones.name='riverbed_stones';
+    mesh.add(stones);
+  }
+  return mesh;
+}
+
 // ---------- water ----------
 function buildWater(){
   const N=RIVER_SAMPLES.length-1;
@@ -1196,8 +1271,8 @@ function buildWater(){
     uniforms:{ uTime:{value:0},
       // a forest river is dark green-brown, not turquoise: the brightness in the
       // surface comes from the sky reflection, not from the base colour
-      uDeep:{value:new THREE.Color(0x123028)},
-      uShallow:{value:new THREE.Color(0x3a5a38)},
+      uDeep:{value:new THREE.Color(0x1c3c31)},
+      uShallow:{value:new THREE.Color(0x4c6b3c)},
       uBed:{value:new THREE.Color(0x5a4a30)},
       uSunDir:{value:new THREE.Vector3(0.4,0.7,0.5).normalize()},
       uSkyLow:{value:new THREE.Color(0x6b7a6e)},
@@ -1253,20 +1328,30 @@ function buildWater(){
         // the sky may brighten the surface but must not wash the hue out of it: the
         // mix is capped and the base hue is pulled back in afterwards, because a
         // neutral grey river is what made this read as wet asphalt
-        vec3 col = mix(base, sky*0.34, 0.03 + 0.18*fres);
+        vec3 col = mix(base, sky*0.34, 0.06 + 0.20*fres);
         col = mix(col, base, 0.40);
         // sun glint: a broken bright path where the sun reflects off the ripples
         vec3 H = normalize(uSunDir + V);
-        float spec = pow(max(dot(N,H),0.0), 160.0);
-        float specMask = smoothstep(0.35,0.85, vnoise(vec2(vW.x*2.3, vW.z*1.7)+uTime*0.35));
-        col += vec3(1.0,0.96,0.84)*spec*specMask*0.85;
+        // at 13 m on a phone the channel is about 400 px: a pow(160) lobe is a couple of
+        // pixels wide and does not exist. Wide lobe, big mask, so the sun path is a band
+        // of light on the water rather than a sparkle.
+        float spec = pow(max(dot(N,H),0.0), 42.0);
+        float specMask = smoothstep(0.18,0.80, vnoise(vec2(vW.x*0.55, vW.z*0.42)+uTime*0.22));
+        col += vec3(1.0,0.95,0.82)*spec*specMask*1.15;
+        // large slow swell: metres across and seconds long, so the surface moves at a
+        // distance instead of shimmering below the pixel grid
+        float sw = sin(vW.x*0.34 + vW.z*0.27 + uTime*0.85)*0.5
+                 + sin(vW.x*0.11 - vW.z*0.16 - uTime*0.41)*0.5;
+        col *= 0.90 + 0.13*sw;
         // tree shade on the water: dark green-black bands where the bank canopy hangs
         // over the surface, open water between them
         float band = smoothstep(0.30,0.90, vnoise(vec2(vW.x*0.045+3.0, vW.z*0.045+7.0)));
         col = mix(col, col*vec3(0.34,0.42,0.38), band*0.75);
         // the bed shows through in the shallows at the bank, which is what makes it
         // read as water over ground rather than a flat surface
-        col = mix(col, uBed, pow(1.0-depthT, 2.4)*0.55);
+        // the bank is where the water has to stop being a road: near the edge the surface
+        // has to be thin enough to show sand and stones under it, and to go translucent
+        col = mix(col, uBed, pow(1.0-depthT, 1.8)*0.70);
         // small broken surface highlights, not a smooth sheen
         float sp1 = vnoise(vec2(vW.x*7.0+uTime*0.9, vW.z*9.0-uTime*0.7));
         float sp2 = vnoise(vec2(vW.x*17.0-uTime*1.3, vW.z*13.0+uTime*1.1));
@@ -1286,8 +1371,10 @@ function buildWater(){
         col = mix(col, base*0.72, wet*0.55);
         float foamLine = smoothstep(0.90,1.0,edge) * smoothstep(0.55,0.95,wobT) * 0.55;
         col = mix(col, vec3(0.70,0.74,0.68), foamLine*0.16);
-        float alpha = 1.0 - smoothstep(0.93,1.02,edge);
-        alpha *= mix(0.98, 0.90, smoothstep(0.5,1.0,vE));
+        // a wide transparent skirt: at 13 m the old 0.93-1.02 ramp was two pixels wide and
+        // read as a cut line against the grass. The outer third now fades out.
+        float alpha = 1.0 - smoothstep(0.86,1.03,edge);
+        alpha *= mix(0.99, 0.82, smoothstep(0.86,1.03,vE));
         gl_FragColor=vec4(col, alpha);
       }`
   });
@@ -6823,6 +6910,7 @@ const clouds = buildClouds();
 scene.add(clouds);
 const sea = buildSea();
 scene.add(sea.mesh);
+scene.add(buildRiverBed());
 const water = buildWater();
 scene.add(water.mesh);
 scene.add(World.group);
