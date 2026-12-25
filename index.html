@@ -6200,6 +6200,7 @@ function playerDie(){
   if(typeof WPN !== 'undefined'){ WPN.aim = 0; WPN.aimHeld = false; WPN.recoil = 0; WPN.cool = 0; WPN.reloadT = 0; }
   const el = document.getElementById('dead');
   if(el){ el.style.display = 'block'; setTimeout(()=>{ el.style.opacity = '1'; }, 20); }
+  if(window.game && game.audio && game.audio.playerDeath) try{ game.audio.playerDeath(); }catch(e){}
   const s = document.getElementById('deadSub');
   if(s){
     const c = (typeof HUNT !== 'undefined') ? HUNT.contracts[HUNT.step] : null;
@@ -7506,35 +7507,103 @@ window.game = {
     var pn = pan(p); if(pn){ e.connect(pn); pn.connect(B.animal); } else e.connect(B.animal);
     AU.calls++;
   }
+  // a boar's short, wet grunt: a low saw with a breath of noise over it
+  function boarGrunt(t, p, g){
+    var c = AU.ctx;
+    var o = c.createOscillator(), lp = filt('lowpass', 420, 1.6), e = env(t, 0.34 * g, 0.02, 0.18);
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(rr(74, 92), t);
+    o.frequency.exponentialRampToValueAtTime(rr(52, 64), t + 0.16);
+    o.start(t); o.stop(t + 0.26); o.connect(lp); lp.connect(e);
+    var nz = src(true, t, 0.22), bp = filt('bandpass', 520, 1.1), e2 = env(t, 0.20 * g, 0.01, 0.16);
+    nz.connect(bp); bp.connect(e2);
+    var pn = pan(p);
+    if(pn){ e.connect(pn); e2.connect(pn); pn.connect(B.animal); } else { e.connect(B.animal); e2.connect(B.animal); }
+    out(e, B.animal, 0.25);
+    AU.calls++;
+  }
+  // an elk's bugle: a rising, wobbling whistle that carries across open ground
+  function elkBugle(t, p, g){
+    var c = AU.ctx;
+    var o = c.createOscillator(), vib = c.createOscillator(), vg = c.createGain(), e = env(t, 0.26 * g, 0.06, 0.55);
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(rr(300, 340), t);
+    o.frequency.exponentialRampToValueAtTime(rr(620, 700), t + 0.30);
+    o.frequency.exponentialRampToValueAtTime(rr(380, 430), t + 0.62);
+    vib.type = 'sine'; vib.frequency.value = rr(7, 10); vg.gain.value = 26;
+    vib.connect(vg); vg.connect(o.frequency);
+    var bp = filt('bandpass', 900, 1.3);
+    o.connect(bp); bp.connect(e);
+    o.start(t); o.stop(t + 0.7); vib.start(t); vib.stop(t + 0.7);
+    var pn = pan(p);
+    if(pn){ e.connect(pn); pn.connect(B.animal); } else e.connect(B.animal);
+    out(e, B.animal, 0.5);
+    AU.calls++;
+  }
   function animalTick(now){
-    var list = null;
-    try { if(typeof ANI !== 'undefined' && ANI.list) list = ANI.list; } catch(e){}
-    if(!list || !SEEN) return;
+    // both lists: the hares and birds built in code, and the rigs the player actually
+    // hunts. The rigs were silent - the whole hunt had no sound of its own.
+    var lists = [];
+    try { if(typeof ANI !== 'undefined' && ANI.list) lists.push(ANI.list); } catch(e){}
+    try { if(typeof BEAST !== 'undefined' && BEAST.list) lists.push(BEAST.list); } catch(e){}
+    if(!lists.length || !SEEN) return;
+    for(var li = 0; li < lists.length; li++) tickList(lists[li], now);
+  }
+  function tickList(list, now){
     for(var i = 0; i < list.length; i++){
       var a = list[i]; if(!a) continue;
       var r = SEEN.get(a);
       if(!r){ SEEN.set(a, { st:a.state, hp:a.hp, alive:a.alive, next:0 }); continue; }
       var w = where(a), g = w.gain;
       if(w.d > 90){ r.st = a.state; r.alive = a.alive; r.hp = a.hp; continue; }
-      if(a.hp < r.hp) fleshHit(now + 0.01, w.pan, g);
-      if(r.alive && !a.alive){ bodyFall(now + 0.01, w.pan, g); }
+      // a rig is ten times the animal a hare is: the bullet landing in it has to weigh more
+      var mg = (a.cfg ? 1.8 : 1);
+      if(a.hp < r.hp) fleshHit(now + 0.01, w.pan, g * mg);
+      if(r.alive && !a.alive){ bodyFall(now + 0.01, w.pan, g * mg); }
       else if(a.state !== r.st && a.alive){
         if(a.kind === 'rabbit' && a.state === 'flee') hareBolt(now + 0.01, w.pan, g);
-        else if(a.kind === 'deer' && a.state === 'flee'){ deerAlarm(now + 0.01, w.pan, g); deerRun(now + 0.24, w.pan, g); }
         else if(a.kind === 'bird' && a.state === 'fly'){ wings(now + 0.01, w.pan, g); if(rnd() < 0.6) birdCall(now + rr(0.3, 0.9), g, false); }
-        else if(a.kind === 'bear' && a.state === 'chase'){ bearHuff(now + 0.01, w.pan, g); }
+        else if(a.kind === 'bear' && (a.state === 'chase' || a.state === 'hunt' || a.state === 'attack')) bearHuff(now + 0.01, w.pan, g);
+        else if(a.kind === 'boar' && (a.state === 'flee' || a.state === 'chase')) boarGrunt(now + 0.01, w.pan, g);
+        else if(a.kind === 'elk' && a.state === 'flee') elkBugle(now + 0.01, w.pan, g);
       }
       // a running animal keeps putting feet down: keep the ground alive under it
-      if(a.alive && (a.state === 'flee' || a.state === 'chase') && now >= (r.next || 0)){
-        var iv = a.kind === 'bear' ? 0.26 : (a.kind === 'deer' ? 0.16 : 0.11);
+      if(a.alive && (a.state === 'flee' || a.state === 'chase' || a.state === 'hunt' || a.state === 'attack') && now >= (r.next || 0)){
+        var iv = a.kind === 'bear' ? 0.26 : (a.kind === 'elk' ? 0.18 : (a.kind === 'boar' ? 0.13 : 0.11));
         if(a.kind === 'bear') thunk(now, rr(90, 120), 52, 0.30 * g, 0.09, B.animal, 0.12, w.pan);
-        else if(a.kind === 'deer') thunk(now, rr(120, 150), 64, 0.20 * g, 0.06, B.animal, 0.1, w.pan);
+        else if(a.kind === 'elk') thunk(now, rr(115, 145), 62, 0.19 * g, 0.06, B.animal, 0.10, w.pan);
+        else if(a.kind === 'boar') thunk(now, rr(135, 165), 72, 0.15 * g, 0.05, B.animal, 0.07, w.pan);
         else thunk(now, rr(150, 185), 80, 0.13 * g, 0.045, B.animal, 0.05, w.pan);
         r.next = now + iv * rr(0.9, 1.15);
       }
       r.st = a.state; r.hp = a.hp; r.alive = a.alive;
     }
   }
+
+  // ---------- the player's own body ----------
+  // 06c-beasts calls a global hurtSound() when an animal hits him; nothing defined it,
+  // so taking damage was silent.
+  window.hurtSound = function(){
+    if(!AU.on || !AU.ctx || AU.ctx.state !== 'running') return;
+    try {
+      var t = AU.ctx.currentTime, c = AU.ctx;
+      thunk(t, 150, 62, 0.55, 0.16, B.foot, 0.10, 0);
+      var o = c.createOscillator(), e = env(t + 0.01, 0.16, 0.01, 0.22);
+      o.type = 'triangle'; o.frequency.setValueAtTime(rr(205, 240), t);
+      o.frequency.exponentialRampToValueAtTime(rr(118, 140), t + 0.2);
+      o.start(t); o.stop(t + 0.3); o.connect(e); out(e, B.foot, 0.2);
+    } catch(err){ AU.err = 'hurt: ' + (err && err.message || err); }
+  };
+  AU.playerDeath = function(){
+    if(!AU.on || !AU.ctx || AU.ctx.state !== 'running') return;
+    try {
+      var t = AU.ctx.currentTime, c = AU.ctx;
+      thunk(t, 90, 34, 0.8, 0.5, B.foot, 0.4, 0);
+      var o = c.createOscillator(), lp = filt('lowpass', 240, 1.1), e = env(t, 0.34, 0.05, 1.4);
+      o.type = 'sine'; o.frequency.setValueAtTime(160, t);
+      o.frequency.exponentialRampToValueAtTime(42, t + 1.3);
+      o.start(t); o.stop(t + 1.7); o.connect(lp); lp.connect(e); out(e, B.foot, 0.6);
+    } catch(err){ AU.err = 'death: ' + (err && err.message || err); }
+  };
 
   // ---------- the poller: it reads the game, it never writes to it ----------
   var last = { shots:0, reloadT:0 };
