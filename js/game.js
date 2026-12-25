@@ -347,11 +347,21 @@ function _assetRow(key){
   for(const r of ASSET_TABLE) if(r.key === key) return r;
   return null;
 }
+// A missing row used to be a silent absence - the thing that emptied the forest and then
+// a handful of terrain chunks. Now it is a named error on the page as well as a throw.
+const MISSING_ASSETS = [];
 function loadAsset(key, opts){
   opts = opts || {};
   if(ASSET_CACHE[key] && !opts.fresh) return ASSET_CACHE[key];
   const row = _assetRow(key);
-  if(!row) throw new Error('no asset row for '+key);
+  if(!row){
+    if(MISSING_ASSETS.indexOf(key) < 0){
+      MISSING_ASSETS.push(key);
+      window.__missingAssets = MISSING_ASSETS.slice();
+      try{ console.error('[assets] no row for "'+key+'" - the asset table was read before it was filled'); }catch(e){}
+    }
+    throw new Error('no asset row for '+key);
+  }
   // the site build fetches the GLB as a file, so a row can carry a buffer instead of base64
   const g = row.group ? row.group.clone(true)
     : row.buf ? buildGLB(row.buf, {flatShading: !!row.flatShading, textures: row.textures})
@@ -525,6 +535,29 @@ function instanceAsset(key, placements, opts){
 }
 
 
+// ---------- boot audit: every asset the manifest promises must have a row with data ----------
+function auditAssets(){
+  const man = (window.__SITE_MAN && window.__SITE_MAN.models) || [];
+  const have = {};
+  for(const r of ASSET_TABLE) have[r.key] = r;
+  const missing = man.filter(m => !have[m.key]).map(m => m.key);
+  const noData = ASSET_TABLE.filter(r => !r.buf && !r.b64 && !r.group).map(r => r.key);
+  const out = { rows: ASSET_TABLE.length, manifest: man.length, missing, noData,
+                keys: ASSET_TABLE.map(r => r.key) };
+  window.__assetAudit = out;
+  if(missing.length || noData.length){
+    const msg = 'ASSET AUDIT FAILED' +
+      (missing.length ? ' - no row for: ' + missing.join(', ') : '') +
+      (noData.length ? ' - no data for: ' + noData.join(', ') : '');
+    window.__assetAuditError = msg;
+    try{ console.error(msg); }catch(e){}
+    const el = document.getElementById('loadErr');
+    if(el){ el.textContent = msg; }
+  }
+  return out;
+}
+
+
 // ---------- deterministic RNG + noise ----------
 if(THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
 
@@ -634,7 +667,11 @@ const BANK_W  = 26.0;         // carve blend width
 
 // cave sits on a plateau on a hill, entrance facing south-west (toward spawn)
 const CAVE = { x: 38, z: 22, rx: 12.0, ry: 10.0, plateauR: 15.0, blend: 30.0 };
-const SPAWN = { x: -4, z: 52 };
+// The first frame is the whole first impression. The old spawn put the player on the
+// beach facing the cave: sand, a flat water plane and a box-built mound, the three
+// weakest surfaces in the world. He now starts in the meadow with the tree line and
+// whatever is grazing in it in front of him.
+const SPAWN = { x: 10, z: 110 };
 
 // pre-sample the river path for fast nearest-point queries
 const RIVER_SAMPLES = (function(){
@@ -3291,6 +3328,13 @@ const GRASS_CARD_MAT = (()=>{
        #else
          vec3 _tph = vec3(0.0); vec3 _isc = vec3(1.0);
        #endif
+       // near field: a card within a couple of metres of the lens is a flat triangle pasted
+       // on the camera. Collapse it and let the ground texture carry the first two metres.
+       {
+         vec4 _mv = modelViewMatrix * vec4(_tph, 1.0);
+         float _cd = length(_mv.xyz);
+         transformed *= smoothstep(1.15, 2.75, _cd);
+       }
        float _tip = clamp(transformed.y + 0.5, 0.0, 1.0);
        _tip *= _tip;                                   // tips move, roots stay planted
        // two octaves of the wind lattice, sampled in world space so a gust
@@ -3883,10 +3927,15 @@ function buildAtlasTextures(){
     t.generateMipmaps = true;
     t.anisotropy = 4;
     t.encoding = THREE.sRGBEncoding;
-    const im = new Image();
-    im.onload = () => { t.image = im; t.needsUpdate = true; window.__atlasN = (window.__atlasN||0)+1; };
-    im.onerror = () => { window.__atlasErr = k; };
-    im.src = r.url;
+    // reuse the atlas the page loader already decoded, so it is fetched once
+    const pre = (window.__IMG && window.__IMG[r.url]) || null;
+    const im = pre || new Image();
+    if(pre){ t.image = pre; t.needsUpdate = true; window.__atlasN = (window.__atlasN||0)+1; }
+    else {
+      im.onload = () => { t.image = im; t.needsUpdate = true; window.__atlasN = (window.__atlasN||0)+1; };
+      im.onerror = () => { window.__atlasErr = k; };
+      im.src = r.url;
+    }
     ATLAS[k] = { tex: t, x0: r.x0, x1: r.x1, y0: r.y0, y1: r.y1, h: r.h || 8, key: k };
   }
 }
@@ -4177,7 +4226,9 @@ function gfPlace(px, pz){
   const u = R(), rad = r*Math.pow(u, 0.87), a = R()*Math.PI*2;
   const x = px + Math.cos(a)*rad, z = pz + Math.sin(a)*rad;
   const h = terrainHeight(x, z);
-  if(h < SEA_Y + 0.55) return;                       // under water
+  // clear of the waterline by more than a step: grass at 0.55 m above sea level still
+  // stood in the sea where the shelf is shallow, which read as a broken water plane
+  if(h < SEA_Y + 1.35) return;
   const ci = coastInfo(x, z);
   if(ci.d < ci.sandW*0.92) return;                   // bare beach
   const ri = riverInfo(x, z);
@@ -4626,8 +4677,9 @@ const player = {
   eye: 1.62, radius: 0.42,
   speed: 3.8, sprint: 6.8, bob: 0
 };
-// face the cave from the spawn
-player.yaw = Math.atan2(-(CAVE.x-player.x), -(CAVE.z-player.z));
+// face the tree line from the spawn, not the cave: the meadow and the forest edge are
+// the best thing in the world and they are what he should open his eyes on
+player.yaw = 0;   // facing the meadow and the tree line, with the herd in front of him
 
 const keys = {};
 const joy = { active:false, id:-1, ox:0, oy:0, x:0, y:0 };
@@ -6215,6 +6267,12 @@ function setupBeasts(){
     const s = _drySpot(Math.cos(ang)*r, 24 + Math.sin(ang)*r*0.7, 0, 12, 40);
     if(s) spots.push(['boar', s[0], s[1]]);
   }
+  // the welcome herd: he opens his eyes on the meadow, so there has to be something alive
+  // in the first frame, not forty metres away behind a rise
+  for(let i=0;i<4;i++){
+    const ws = _drySpot(SPAWN.x + (i-1.5)*11, SPAWN.z - 26 - i*7, 0, 5, 40);
+    if(ws) spots.push([i < 2 ? 'elk' : 'boar', ws[0], ws[1]]);
+  }
   // the bear: deep in the trees, one, and it is the thing that hunts
   spots.push(['bear', -96, 88]);
   spots.push(['bear', 74, -62]);
@@ -6663,7 +6721,8 @@ scene.add(sea.mesh);
 const water = buildWater();
 scene.add(water.mesh);
 scene.add(World.group);
-World.update(player.x, player.z, true);   // queue the near ring; it streams in over the first frames
+// (the near ring is queued in 05b-boot, after the asset table is filled: building chunks
+// here read rock_09 before its row existed)
 scene.add(buildCave());
 
 
@@ -7475,10 +7534,16 @@ function imgTex(url, srgb){
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.encoding = srgb ? THREE.sRGBEncoding : THREE.LinearEncoding;
   t.anisotropy = Math.min(8, (renderer.capabilities && renderer.capabilities.getMaxAnisotropy) ? renderer.capabilities.getMaxAnisotropy() : 4);
-  const im = new Image();
-  im.onload = () => { t.image = im; t.needsUpdate = true; };
-  im.onerror = () => { window.__texErr = 'decode failed'; };
-  im.src = url;
+  // the page loader has already decoded this file once; reuse that element so the same
+  // URL is never requested twice
+  const pre = (window.__IMG && window.__IMG[url]) || null;
+  const im = pre || new Image();
+  if(pre){ t.image = pre; t.needsUpdate = true; }
+  else {
+    im.onload = () => { t.image = im; t.needsUpdate = true; };
+    im.onerror = () => { window.__texErr = 'decode failed'; };
+    im.src = url;
+  }
   return t;
 }
 
@@ -7842,6 +7907,7 @@ function placeRealRocks(){
   for(var k=0;k<rows.atlases.length;k++){ var a = rows.atlases[k];
     registerAtlas({ key:a.key, url:a.path, x0:a.x0, x1:a.x1, y0:a.y0, y1:a.y1, h:a.h }); }
   if(rows.hdri.length && B[rows.hdri[0].path]) registerHDRI(rows.hdri[0].name, B[rows.hdri[0].path]);
+  if(typeof auditAssets === 'function') auditAssets();
   bootTextures();
   if(window.__assetsReady) window.__assetsReady();
 })();
@@ -7850,6 +7916,7 @@ function placeRealRocks(){
 // This used to sit at the end of 05-main.js, which runs BEFORE the asset table is filled, so
 // setupBeasts() and the first huntSpawnQuarry() found no rig and quietly spawned nothing: the
 // shipped game had an empty forest and a first contract with no quarry. It now runs last.
+World.update(player.x, player.z, true);   // queue the near ring, now that every asset row exists
 setupInput(canvas);
 buildCharacter();
 setupWeapons();
@@ -7932,7 +7999,9 @@ requestAnimationFrame(tick);
 // the hint is driven by survivalUpdate now
 
 // ---------- debug / test hook ----------
-window.game = {
+// MERGE, never replace: 09-audio.js has already put game.audio on this object, and a plain
+// assignment here wiped it, which left the whole build silent with no error anywhere.
+window.game = Object.assign(window.game || {}, {
   ready: true,
   get fps(){ return fps; },
   get player(){ return {x:player.x, y:player.y, z:player.z, yaw:player.yaw, pitch:player.pitch}; },
@@ -7972,7 +8041,7 @@ window.game = {
   riverPoint(t){ const s=RIVER_SAMPLES[Math.floor(t*(RIVER_SAMPLES.length-1))]; return {x:s[0], z:s[1], y:riverLevel(s[2])}; },
   cave: CAVE, spawn: SPAWN, door: DOOR_ANGLE,
   world: World, regions: REGIONS
-};
+});
 
 // ---------- landscape lock ----------
 (function orientation(){

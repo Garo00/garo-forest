@@ -171,27 +171,41 @@
     errEl.textContent=m; what.textContent='stopped'; window.__loadError=m;
     try{ console.error('[load]', m); }catch(_){}
   }
-  function get(url){
+  function getBuf(url){
     return fetch(url, {credentials:'same-origin'}).then(function(r){
       if(!r.ok) throw new Error('HTTP '+r.status);
       return r.arrayBuffer();
     });
   }
+  // An image is loaded exactly once, here, and the game reuses this element. Fetching it
+  // as bytes and then letting an Image fetch it again cost 23 duplicate requests and
+  // 1.4 MB of a cold load.
+  function getImg(url){
+    return new Promise(function(res, rej){
+      var im = new Image();
+      im.onload = function(){ res(im); };
+      im.onerror = function(){ rej(new Error('image failed')); };
+      im.src = url;
+    });
+  }
   function start(man){
     var jobs=[];
-    (man.models||[]).forEach(function(m){ jobs.push({p:m.path, kind:'model'}); });
+    (man.models||[]).forEach(function(m){ jobs.push({p:m.path, kind:'model', buf:true}); });
+    (man.hdri||[]).forEach(function(h){ jobs.push({p:h.path, kind:'hdri', buf:true}); });
     (man.textures||[]).forEach(function(t){ jobs.push({p:t.path, kind:'tex'}); });
     (man.atlases||[]).forEach(function(a){ jobs.push({p:a.path, kind:'atlas'}); });
-    (man.hdri||[]).forEach(function(h){ jobs.push({p:h.path, kind:'hdri'}); });
     total=jobs.length;
     window.__BUF=window.__BUF||{};
+    window.__IMG=window.__IMG||{};
     window.__SITE_MAN=man;
     if(!total){ finish(); return; }
     jobs.forEach(function(j){
-      get(j.p).then(function(buf){
-        window.__BUF[j.p]=buf; done++;
+      var work = j.buf ? getBuf(j.p).then(function(b){ window.__BUF[j.p]=b; })
+                       : getImg(j.p).then(function(im){ window.__IMG[j.p]=im; });
+      work.then(function(){
+        done++;
         what.textContent=(j.kind==='model'?'model  ':j.kind==='tex'?'surface  ':j.kind==='atlas'?'tree atlas  ':'sky  ')+
-          j.p.split('/').pop()+'   ·   '+done+' / '+total;
+          j.p.split('/').pop()+'   \u00b7   '+done+' / '+total;
         setPct(done/total);
         if(done===total) finish();
       }).catch(function(e){ fail(j.p, e); });
