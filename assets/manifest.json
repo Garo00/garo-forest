@@ -1,0 +1,405 @@
+{
+ "models": [
+  {
+   "key": "deer",
+   "path": "assets/deer.glb",
+   "role": "prey",
+   "scale": 1,
+   "clips": {
+    "idle": "Idle",
+    "walk": "Walk",
+    "gallop": "Gallop",
+    "eat": "Eating",
+    "attack": "Attack_Headbutt",
+    "death": "Death"
+   },
+   "merge": false,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "hunter",
+   "path": "assets/hunter.glb",
+   "role": "hunter",
+   "scale": 1,
+   "clips": {
+    "idle": "Idle",
+    "walk": "Walk",
+    "run": "Run",
+    "shoot": "Gun_Shoot"
+   },
+   "merge": false,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "rifle",
+   "path": "assets/rifle.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "rock_07",
+   "path": "assets/rock_07.glb",
+   "role": "rock",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "rock_09",
+   "path": "assets/rock_09.glb",
+   "role": "rock",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "rock_face_01",
+   "path": "assets/rock_face_01.glb",
+   "role": "rock",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "rock_face_02",
+   "path": "assets/rock_face_02.glb",
+   "role": "rock",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "rock_moss_set_01",
+   "path": "assets/rock_moss_set_01.glb",
+   "role": "rock",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "sand_rocks_small_01",
+   "path": "assets/sand_rocks_small_01.glb",
+   "role": "rock",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "dead_tree_trunk",
+   "path": "assets/dead_tree_trunk.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "dead_tree_trunk_02",
+   "path": "assets/dead_tree_trunk_02.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "tree_stump_01",
+   "path": "assets/tree_stump_01.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "tree_stump_02",
+   "path": "assets/tree_stump_02.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "dry_branches_medium_01",
+   "path": "assets/dry_branches_medium_01.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "pine_roots",
+   "path": "assets/pine_roots.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "shrub_03",
+   "path": "assets/shrub_03.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "shrub_04",
+   "path": "assets/shrub_04.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "fern_02",
+   "path": "assets/fern_02.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "nettle_plant",
+   "path": "assets/nettle_plant.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "weed_plant_02",
+   "path": "assets/weed_plant_02.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "elk",
+   "path": "assets/elk.glb",
+   "role": "prey",
+   "scale": 1,
+   "clips": {
+    "idle": "Stand_Breathing_01",
+    "walk": "Walk",
+    "run": "Run",
+    "death": "Death_Stand_R01"
+   },
+   "merge": false,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "bear",
+   "path": "assets/bear.glb",
+   "role": "predator",
+   "scale": 1,
+   "clips": {
+    "idle": "Stand_Idle_01",
+    "walk": "Walk",
+    "run": "Run",
+    "attack": "Attack_Run_01_AttackF",
+    "death": "Death_Stand_R01"
+   },
+   "merge": false,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "boar",
+   "path": "assets/boar.glb",
+   "role": "prey",
+   "scale": 1,
+   "clips": {
+    "idle": "Arm_Boar|Idle_1",
+    "walk": "Arm_Boar|Walk_F_IP",
+    "run": "Arm_Boar|Run_F_IP",
+    "attack": "Arm_Boar|Attack_F",
+    "death": "Arm_Boar|Death_L"
+   },
+   "merge": false,
+   "shadow": true,
+   "textures": {}
+  }
+ ],
+ "textures": [
+  {
+   "name": "ground_diff",
+   "path": "assets/tex/ground_diff.jpg"
+  },
+  {
+   "name": "ground_nor",
+   "path": "assets/tex/ground_nor.jpg"
+  },
+  {
+   "name": "ground_arm",
+   "path": "assets/tex/ground_arm.jpg"
+  },
+  {
+   "name": "grass_diff",
+   "path": "assets/tex/grass_diff.jpg"
+  },
+  {
+   "name": "grass_nor",
+   "path": "assets/tex/grass_nor.jpg"
+  },
+  {
+   "name": "grass_arm",
+   "path": "assets/tex/grass_arm.jpg"
+  },
+  {
+   "name": "bark_diff",
+   "path": "assets/tex/bark_diff.jpg"
+  },
+  {
+   "name": "bark_nor",
+   "path": "assets/tex/bark_nor.jpg"
+  },
+  {
+   "name": "bark_arm",
+   "path": "assets/tex/bark_arm.jpg"
+  },
+  {
+   "name": "rock_diff",
+   "path": "assets/tex/rock_diff.jpg"
+  },
+  {
+   "name": "rock_nor",
+   "path": "assets/tex/rock_nor.jpg"
+  },
+  {
+   "name": "rock_arm",
+   "path": "assets/tex/rock_arm.jpg"
+  },
+  {
+   "name": "decal_leaf_litter",
+   "path": "assets/tex/decal_leaf_litter.png"
+  },
+  {
+   "name": "decal_forest_floor",
+   "path": "assets/tex/decal_forest_floor.png"
+  },
+  {
+   "name": "decal_moss_overlay",
+   "path": "assets/tex/decal_moss_overlay.png"
+  }
+ ],
+ "atlases": [
+  {
+   "key": "fir",
+   "path": "assets/atlas/fir.png",
+   "x0": 0.3672,
+   "x1": 0.6328,
+   "y0": 0.1035,
+   "y1": 0.8848,
+   "h": 15
+  },
+  {
+   "key": "island1",
+   "path": "assets/atlas/island1.png",
+   "x0": 0.1953,
+   "x1": 0.7871,
+   "y0": 0.2109,
+   "y1": 0.791,
+   "h": 8
+  },
+  {
+   "key": "jacaranda",
+   "path": "assets/atlas/jacaranda.png",
+   "x0": 0.1621,
+   "x1": 0.8301,
+   "y0": 0.252,
+   "y1": 0.7461,
+   "h": 9
+  },
+  {
+   "key": "pine_sap",
+   "path": "assets/atlas/pine_sap.png",
+   "x0": 0.2773,
+   "x1": 0.7129,
+   "y0": 0.1465,
+   "y1": 0.8438,
+   "h": 1.9
+  },
+  {
+   "key": "fir_sap",
+   "path": "assets/atlas/fir_sap.png",
+   "x0": 0.252,
+   "x1": 0.7422,
+   "y0": 0.1543,
+   "y1": 0.8613,
+   "h": 1.4
+  },
+  {
+   "key": "bush",
+   "path": "assets/atlas/bush.png",
+   "x0": 0.1953,
+   "x1": 0.8047,
+   "y0": 0.3086,
+   "y1": 0.7109,
+   "h": 1.4
+  },
+  {
+   "key": "grass1",
+   "path": "assets/atlas/grass1.png",
+   "x0": 0.2168,
+   "x1": 0.7832,
+   "y0": 0.2383,
+   "y1": 0.8184,
+   "h": 1
+  },
+  {
+   "key": "grass2",
+   "path": "assets/atlas/grass2.png",
+   "x0": 0.2422,
+   "x1": 0.75,
+   "y0": 0.2383,
+   "y1": 0.8008,
+   "h": 0.75
+  }
+ ],
+ "hdri": [
+  {
+   "name": "forest_slope",
+   "path": "assets/hdri/forest_slope.hdr"
+  }
+ ]
+}
