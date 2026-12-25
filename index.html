@@ -3277,8 +3277,8 @@ function buildBillMesh(list, mat){
   }
   m.instanceMatrix.needsUpdate = true;
   if(m.instanceColor) m.instanceColor.needsUpdate = true;
-  m.castShadow = false;
-  m.receiveShadow = false;
+  m.castShadow = true;          // canopies throw real shadow on the ground
+  m.receiveShadow = true;
   m.frustumCulled = false;
   return m;
 }
@@ -3324,8 +3324,8 @@ function buildCardMesh(cards, mat){
   }
   m.instanceMatrix.needsUpdate = true;
   if(m.instanceColor) m.instanceColor.needsUpdate = true;
-  m.castShadow = false;         // cards stay out of the shadow pass
-  m.receiveShadow = false;
+  m.castShadow = true;          // alpha-tested cards cast through the depth material
+  m.receiveShadow = true;
   m.frustumCulled = false;      // the chunk itself is culled
   return m;
 }
@@ -3421,6 +3421,48 @@ function gfPlace(px, pz){
   GF.n++;
 }
 
+
+// ── contact darkening: the base of every trunk, rock and log goes dark ──────
+// One instanced sheet of soft radial shadows, rebuilt only when he walks 6 m.
+// This is the cheapest thing that makes a scene read as standing on the ground
+// instead of floating over it.
+const CD = { mesh:null, n:0, cap:1100, px:1e9, pz:1e9 };
+function cdTexture(){
+  const c=document.createElement('canvas'); c.width=c.height=64;
+  const x=c.getContext('2d');
+  const g=x.createRadialGradient(32,32,1,32,32,32);
+  g.addColorStop(0,'rgba(8,12,6,0.62)');
+  g.addColorStop(0.45,'rgba(8,12,6,0.34)');
+  g.addColorStop(1,'rgba(8,12,6,0)');
+  x.fillStyle=g; x.fillRect(0,0,64,64);
+  const t=new THREE.CanvasTexture(c); t.minFilter=THREE.LinearFilter; return t;
+}
+function updateContactDark(px, pz){
+  if(!CD.mesh){
+    CD.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),
+      new THREE.MeshBasicMaterial({map:cdTexture(), transparent:true, depthWrite:false}),
+      CD.cap);
+    CD.mesh.frustumCulled=false; CD.mesh.renderOrder=1; CD.mesh.count=0;
+    scene.add(CD.mesh);
+  }
+  if(CD.n && Math.hypot(px-CD.px, pz-CD.pz) < 6) return;
+  CD.px=px; CD.pz=pz;
+  let n=0;
+  for(let i=0;i<COLLIDERS.length && n<CD.cap;i++){
+    const c=COLLIDERS[i];
+    if(c.r < 0.34) continue;
+    const d=Math.hypot(c.x-px, c.z-pz);
+    if(d > 44) continue;
+    const h=terrainHeight(c.x, c.z);
+    if(h < SEA_Y + 0.4) continue;
+    const s=c.r*2.7;
+    _m4.compose(_tr.set(c.x, h+0.035, c.z), _q.setFromEuler(_eu.set(-Math.PI/2, 0, 0)), _sc.set(s, s, 1));
+    CD.mesh.setMatrixAt(n++, _m4);
+  }
+  CD.mesh.count=n; CD.n=n;
+  CD.mesh.instanceMatrix.needsUpdate=true;
+}
+
 function grassFieldStep(px, pz){
   if(!GF.mesh){
     GF.mesh = new THREE.InstancedMesh(G_CARD, GRASS_CARD_MAT, GF.cap);
@@ -3434,6 +3476,7 @@ function grassFieldStep(px, pz){
   if(GF.px > 1e8 || Math.hypot(px-GF.px, pz-GF.pz) > 11) gfStart(px, pz);
   // wind + push field: the grass lies away from his legs, and from whatever is
   // bolting through it. c1 follows the nearest running animal, if there is one.
+  updateContactDark(px, pz);
   GRASS_PUSH.c0.value.set(px, pz);
   GRASS_PUSH.r0.value = (typeof window!=='undefined' && window.__pushR0 !== undefined) ? window.__pushR0 : 1.15;
   GRASS_PUSH.s0.value = 0.28;
@@ -4377,7 +4420,7 @@ function makeHare(){
 
   // haunch mass, sunk into the torso so the join is buried under the coat
   for(const sx of [-1,1])
-    put(body, _furColor(SPH.clone(), TOP2, BELLY), furMat, sx*0.070,-0.012,0.150, 0.058,0.092,0.108);
+    put(body, _furColor(SPH.clone(), TOP, BELLY, {bellyAt:0.0, blend:0.85}), furMat, sx*0.062,-0.006,0.140, 0.062,0.094,0.112);
 
   // ---- head: narrower than the body, short neck, blunt muzzle
   const head=new THREE.Group();
@@ -4476,7 +4519,7 @@ function makeDeer(){
   const furMat  = new THREE.MeshLambertMaterial({vertexColors:true, map:HARE_FUR, color:0xb08a63});
   const eyeMat  = new THREE.MeshLambertMaterial({color:0x100c09});
   const noseMat = new THREE.MeshLambertMaterial({color:0x241a14});
-  const hornMat = new THREE.MeshLambertMaterial({color:0xa89a7c});
+  const hornMat = new THREE.MeshLambertMaterial({color:0x8f7d5e});   // bone, not stone
   const TOP=0x6b4a2e, TOP2=0x7d5a37, BELLY=0xd6c3a4, CREAM=0xe8dcc4;
 
   const SPH=new THREE.SphereGeometry(1,16,12);
@@ -4499,39 +4542,41 @@ function makeDeer(){
   torsoG.translate(0,0,0.53);
   const body=new THREE.Group(); body.position.y=0.60; g.add(body);
   put(body, _furColor(torsoG, TOP, BELLY, {bellyAt:0.14, blend:0.55}), furMat, 0,0,0);
-  // pale rump patch, the thing that says "deer" from behind
-  put(body, _furColor(SPH.clone(), CREAM, CREAM), furMat, 0,0.045,0.50, 0.135,0.150,0.115);
-  // tail
-  put(body, _furColor(SPH_LO.clone(), CREAM, CREAM), furMat, 0,0.105,0.565, 0.036,0.070,0.040);
+  // a deer is not a sausage: the chest and shoulder carry the front, the haunch
+  // carries the back. These two masses are what give the silhouette its shape.
+  put(body, _furColor(SPH.clone(), TOP, BELLY, {bellyAt:0.0, blend:0.9}), furMat, 0,0.012,-0.255, 0.152,0.198,0.220);
+  put(body, _furColor(SPH.clone(), TOP, BELLY, {bellyAt:0.0, blend:0.9}), furMat, 0,0.022, 0.395, 0.178,0.212,0.230);
+  // tail: small, dark on top, pale underneath - not a disc stuck on the rump
+  put(body, _furColor(SPH_LO.clone(), 0x7d6746, CREAM, {bellyAt:0.0, blend:1.0}), furMat, 0,0.098,0.578, 0.030,0.056,0.028);
 
   // neck: long, carried up out of the shoulders, with the head on its own pivot
   const neck=new THREE.Group();
-  neck.position.set(0,0.10,-0.44);
-  neck.rotation.x = -0.55;
+  neck.position.set(0,0.115,-0.40);
+  neck.rotation.x = -0.50;
   body.add(neck);
-  const neckG=new THREE.CylinderGeometry(0.070,0.115,0.44,10,1);
-  neckG.translate(0,0.22,0);
+  const neckG=new THREE.CylinderGeometry(0.105,0.155,0.30,10,1);
+  neckG.translate(0,0.15,0);
   put(neck, _furColor(neckG, TOP2, BELLY, {bellyAt:0.0, blend:1.0}), furMat, 0,0,0);
 
   const head=new THREE.Group();
-  head.position.set(0,0.46,0);
+  head.position.set(0,0.30,0);
   head.rotation.x = 0.55;          // cancels most of the neck so the skull sits level
   neck.add(head);
-  put(head, _furColor(SPH.clone(), TOP2, BELLY, {bellyAt:0.10, blend:0.5}), furMat, 0,0,-0.045, 0.088,0.098,0.130);
-  // long narrow muzzle
-  const muzG=new THREE.CylinderGeometry(0.042,0.058,0.20,10,1);
-  muzG.rotateX(Math.PI/2); muzG.translate(0,0,-0.20);
-  put(head, _furColor(muzG, TOP2, BELLY, {bellyAt:0.0, blend:1.0}), furMat, 0,-0.020,0);
-  put(head, SPH_LO.clone(), noseMat, 0,-0.024,-0.300, 0.042,0.030,0.024);
+  // skull: a wedge, wide at the brow and narrowing to the muzzle
+  put(head, _furColor(SPH.clone(), TOP2, BELLY, {bellyAt:0.10, blend:0.5}), furMat, 0,0,-0.030, 0.098,0.110,0.150);
+  const muzG=new THREE.CylinderGeometry(0.040,0.070,0.20,10,1);
+  muzG.rotateX(Math.PI/2); muzG.translate(0,0,-0.19);
+  put(head, _furColor(muzG, TOP2, BELLY, {bellyAt:0.0, blend:1.0}), furMat, 0,-0.022,0);
+  put(head, SPH_LO.clone(), noseMat, 0,-0.026,-0.292, 0.040,0.030,0.024);
   for(const sx of [-1,1]){
-    put(head, SPH_LO.clone(), eyeMat, sx*0.072,0.022,-0.100, 0.022,0.024,0.020);
-    // ears: broad blades, held out and back
+    put(head, SPH_LO.clone(), eyeMat, sx*0.080,0.024,-0.088, 0.022,0.024,0.020);
+    // ears: modest, deer-brown, set back - the pale splayed blades read as a rock
     const ear=new THREE.Group();
-    ear.position.set(sx*0.072,0.072,-0.030);
-    ear.rotation.set(-0.25, sx*0.35, sx*0.55);
+    ear.position.set(sx*0.070,0.078,-0.020);
+    ear.rotation.set(-0.30, sx*0.28, sx*0.42);
     head.add(ear);
-    const eG=SPH.clone(); eG.scale(0.030,0.085,0.058); eG.translate(0,0.078,0);
-    put(ear, _furColor(eG, TOP2, CREAM, {bellyAt:0.0, blend:1.0}), furMat, 0,0,0);
+    const eG=SPH.clone(); eG.scale(0.026,0.072,0.050); eG.translate(0,0.066,0);
+    put(ear, _furColor(eG, TOP2, 0x9c7f5c, {bellyAt:0.0, blend:1.0}), furMat, 0,0,0);
   }
   // antlers: two short forked beams, the roe deer kind
   const antlers=[];
@@ -4540,17 +4585,19 @@ function makeDeer(){
     root.position.set(sx*0.048,0.098,-0.020);
     root.rotation.set(-0.22, 0, sx*0.30);
     head.add(root);
-    const beam=new THREE.CylinderGeometry(0.011,0.016,0.20,6,1);
-    beam.translate(0,0.10,0);
+    const beam=new THREE.CylinderGeometry(0.010,0.017,0.26,6,1);
+    beam.translate(0,0.13,0);
     put(root, beam, hornMat, 0,0,0);
-    const tine=new THREE.CylinderGeometry(0.008,0.011,0.10,6,1);
-    tine.translate(0,0.05,0);
-    const t=put(root, tine, hornMat, sx*0.030,0.150,-0.020);
-    t.rotation.z = -sx*0.85;
-    const tine2=new THREE.CylinderGeometry(0.007,0.010,0.075,6,1);
-    tine2.translate(0,0.037,0);
-    const t2=put(root, tine2, hornMat, sx*0.008,0.185,-0.045);
-    t2.rotation.x = 0.55;
+    // tines: each thinner than the beam and angled off it, so the antler reads
+    // as branching bone instead of a plate
+    const tines=[[0.085,0.120,-0.015,0.95],[0.155,0.140,-0.030,0.80],[0.220,0.110,-0.055,0.62]];
+    for(const [yy,len,zoff,ang] of tines){
+      const tg=new THREE.CylinderGeometry(0.005,0.011,len,6,1);
+      tg.translate(0,len*0.5,0);
+      const t=put(root, tg, hornMat, 0, yy, zoff);
+      t.rotation.z = -sx*ang;
+      t.rotation.x = -0.35;
+    }
     antlers.push(root);
   }
 
@@ -5546,7 +5593,7 @@ renderer.shadowMap.autoUpdate = false;   // refreshed on alternate frames
 let shFrame = 0;
 renderer.toneMapping = THREE.NoToneMapping;
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xcfd6cf, 55, 520);
+scene.fog = new THREE.Fog(0xc6d2cf, 30, 230);   // haze: the far treeline sits back instead of staying sharp
 
 const camera = new THREE.PerspectiveCamera(72, 1, 0.08, 4200);
 
