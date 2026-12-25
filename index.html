@@ -29,7 +29,10 @@
     text-shadow:0 2px 6px #000,0 0 2px #000;letter-spacing:1px;opacity:.95;z-index:9;}
   #ammo.reloading{color:#ffd27a;}
   #ammo.empty{color:#ff8a6a;}
-  #crosshair{position:fixed;left:50%;top:50%;width:24px;height:24px;margin:-12px 0 0 -12px;
+  #hitmark{position:fixed;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;
+  border:2px solid rgba(255,244,226,.95);border-radius:50%;opacity:0;pointer-events:none;
+  transition:opacity .10s linear;box-shadow:0 0 6px rgba(0,0,0,.55);z-index:6;}
+#crosshair{position:fixed;left:50%;top:50%;width:24px;height:24px;margin:-12px 0 0 -12px;
     opacity:0;transition:opacity .12s;pointer-events:none;z-index:8;}
   #crosshair:before,#crosshair:after{content:'';position:absolute;background:rgba(255,255,255,.92);
     box-shadow:0 0 3px rgba(0,0,0,.9);}
@@ -90,6 +93,7 @@
 <div id="hitflash"></div>
 <div id="ammo">6 / 6</div>
 <div id="crosshair"></div>
+<div id="hitmark"></div>
 <div id="hint">left side walks &middot; right side looks &middot; FIRE shoots &middot; AIM steadies the shot</div>
 <div id="rot">
   <div class="ico"></div>
@@ -3836,6 +3840,15 @@ function updatePlayer(dt){
     }
   }
   camera.position.set(cx, cy, cz);
+  // the seat is 3.15 m behind him, but the trunk pull-in and the ground clamp can
+  // bring it right up to his back. If it gets inside the body the camera sees the
+  // inside of his coat and the frame fills with one flat colour (the "green wall").
+  // Keep the whole dressed body at normal range; drop only the body when the lens
+  // is too close for it to read as a body. The contact shadow always stays.
+  if(typeof CHR !== 'undefined' && CHR.body){
+    const dh = Math.hypot(cx - player.x, cz - player.z);
+    CHR.body.visible = dh > 1.05;
+  }
   const rec = (typeof WPN !== 'undefined') ? WPN.recoil : 0;
   camera.lookAt(cx + vx*10, cy + vy*10 - 0.72 + 0.27*aimK + 0.14*rec, cz + vz*10);
   if(rec > 0.001) camera.position.y += 0.055*rec;
@@ -3854,7 +3867,7 @@ const WPN = {
   shots: 0
 };
 const _ray = new THREE.Raycaster();
-let _flash = null, _hitTargets = null;
+let _flash = null, _hitTargets = null, _impact = null;
 
 // a soft round glow for the flash, generated in code - no external files
 function _flashTexture(){
@@ -3875,16 +3888,81 @@ function _flashTexture(){
   return tex;
 }
 
+// ---------- shot feedback: puffs of fur, dust and smoke ----------
+const FX = { parts:[], tex:null };
+function _softTexture(){
+  const N = 32, data = new Uint8Array(N*N*4);
+  for(let y=0;y<N;y++) for(let x=0;x<N;x++){
+    const dx=(x+0.5)/N*2-1, dy=(y+0.5)/N*2-1;
+    const a=Math.max(0, 1-Math.min(1, Math.hypot(dx,dy)));
+    const i=(y*N+x)*4;
+    data[i]=255; data[i+1]=255; data[i+2]=255; data[i+3]=Math.round(255*Math.pow(a,1.4));
+  }
+  const t=new THREE.DataTexture(data,N,N,THREE.RGBAFormat); t.needsUpdate=true; return t;
+}
+function setupFX(){
+  if(FX.tex) return;
+  FX.tex = _softTexture();
+  for(let i=0;i<56;i++){
+    const s=new THREE.Sprite(new THREE.SpriteMaterial({map:FX.tex, transparent:true, depthWrite:false, opacity:0}));
+    s.visible=false; s.renderOrder=3; scene.add(s);
+    FX.parts.push({s, life:0, max:1, size:0.1, v:new THREE.Vector3(), grav:-2.4});
+  }
+}
+// a burst of soft blobs: fur off a hit, dust off a fall, smoke off the muzzle
+function puff(pos, colour, n, size, life, spread, up){
+  if(!FX.tex) setupFX();
+  let made=0;
+  for(const q of FX.parts){
+    if(q.life>0) continue;
+    q.s.visible=true;
+    q.s.material.color.setHex(colour);
+    q.s.material.opacity=0.9;
+    q.s.position.copy(pos);
+    q.size=size*(0.7+Math.random()*0.7);
+    q.s.scale.set(q.size, q.size, 1);
+    q.v.set((Math.random()-0.5)*spread, up*(0.5+Math.random()*0.9), (Math.random()-0.5)*spread);
+    q.max=q.life=life*(0.7+Math.random()*0.6);
+    q.grav=-2.4;
+    if(++made>=n) break;
+  }
+}
+function updateFX(dt){
+  for(const q of FX.parts){
+    if(q.life<=0) continue;
+    q.life-=dt;
+    if(q.life<=0){ q.s.visible=false; q.s.material.opacity=0; continue; }
+    q.v.y += q.grav*dt;
+    q.s.position.addScaledVector(q.v, dt);
+    const f=q.life/q.max;
+    q.s.material.opacity=0.85*Math.min(1, f*2.4);
+    const sc=q.size*(1.8-0.8*f);
+    q.s.scale.set(sc, sc, 1);
+  }
+}
+
 function setupWeapons(){
   if(!CHR.rifle) return;
   _flash = new THREE.Sprite(new THREE.SpriteMaterial({
     map:_flashTexture(), color:0xffffff, transparent:true,
     blending:THREE.AdditiveBlending, depthWrite:false, depthTest:false
   }));
-  _flash.scale.set(0.85, 0.85, 1);
-  _flash.position.set(0, 0.02, -0.86);
+  _flash.scale.set(1.45, 1.45, 1);
+  _flash.position.set(0, 0.02, -0.90);
   _flash.visible = false;
   CHR.rifle.add(_flash);
+  // a real light at the muzzle: without it the flash is a decal on a dark rifle
+  const _flashLight = new THREE.PointLight(0xffd8a0, 0, 16, 2);
+  _flashLight.position.set(0, 0.04, -0.95);
+  CHR.rifle.add(_flashLight);
+  window.__flashLight = _flashLight;
+  // a brief bright burst exactly where the bullet lands, so a hit reads at range
+  _impact = new THREE.Sprite(new THREE.SpriteMaterial({
+    map:_flashTexture(), color:0xffe9c4, transparent:true, blending:THREE.AdditiveBlending,
+    depthWrite:false, depthTest:false
+  }));
+  _impact.visible = false; _impact.renderOrder = 4; scene.add(_impact);
+  setupFX();
 
   const aimBtn  = document.getElementById('aimBtn');
   const fireBtn = document.getElementById('fireBtn');
@@ -3912,6 +3990,13 @@ function setupWeapons(){
 
 function hitTargets(){
   if(_hitTargets) return _hitTargets;
+  // grass and leaf cards are alpha-tested billboards: a bullet goes through them.
+  // Without this a blade of grass two metres away stops a shot at a hare eight metres
+  // away, and the shot registers on the grass instead of the animal.
+  if(typeof GF !== 'undefined' && GF.mesh) GF.mesh.userData.nohit = true;
+  World.group.traverse(o=>{
+    if(o.isMesh && o.material && (o.material.alphaTest > 0.2 || o.material.transparent)) o.userData.nohit = true;
+  });
   _hitTargets = [World.group];
   scene.traverse(o=>{ if(o.name==='cave') _hitTargets.push(o); });
   return _hitTargets;
@@ -3951,13 +4036,28 @@ function fire(){
   _ray.far = 420;
   const hits = _ray.intersectObjects(hitTargets(), true);
   let h = null;
-  for(const c of hits){ if(c.object && c.object.visible && c.object.material){ h = c; break; } }
+  for(const c of hits){ if(c.object && c.object.visible && c.object.material && !c.object.userData.nohit){ h = c; break; } }
+  // muzzle smoke drifts off the barrel so the shot reads from the player's camera
+  if(_flash){
+    const mp = new THREE.Vector3(); _flash.getWorldPosition(mp);
+    puff(mp, 0xd9d3c6, 5, 0.11, 0.85, 0.55, 0.55);
+  }
   if(typeof animalRayHit === 'function'){
     const _o = camera.position.clone(); const _d = new THREE.Vector3(); camera.getWorldDirection(_d);
     const ah = animalRayHit(_o, _d, 420);
-    if(ah && (!h || ah.t < h.distance)){
-      animalTakeHit(ah.animal, ah.point);
-      addMark(ah.point, _d.clone().negate());
+    // a hare sits low, so the ground just in front of it is often a few centimetres
+    // nearer than its body. Give the animal that margin, or every shot at a hare on
+    // uneven ground lands on the dirt in front of it.
+    if(ah && (!h || ah.t < h.distance + 0.5)){
+      const killed = animalTakeHit(ah.animal, ah.point);
+      // fur and dust come off the body where the shot lands
+      const fur = ah.animal.kind === 'bear' ? 0x3a2a1c : 0xc9bda4;
+      puff(ah.point, fur, killed ? 22 : 15, 0.10, killed ? 0.85 : 0.65, 2.1, 1.0);
+      puff(ah.point, 0x8d7f66, 7, 0.06, 1.0, 1.1, 0.4);
+      ah.animal.stag = killed ? 0 : 0.36;
+      if(_impact){ _impact.position.copy(ah.point); _impact.visible = true; _impact.scale.set(0.55,0.55,1); WPN.impact = 0.14; }
+      const hm = document.getElementById('hitmark');
+      if(hm){ hm.style.opacity = '1'; WPN.hitT = killed ? 0.26 : 0.18; }
       h = null;
     }
   }
@@ -3997,6 +4097,21 @@ function updateWeapons(dt){
   WPN.recoil = Math.max(0, WPN.recoil - dt*4.2);
   if(WPN.flash > 0) WPN.flash -= dt;
   if(_flash) _flash.visible = WPN.flash > 0;
+  if(window.__flashLight) window.__flashLight.intensity = WPN.flash > 0 ? 3.6 : 0;
+  if(WPN.impact > 0){
+    WPN.impact -= dt;
+    if(_impact){
+      const f = Math.max(0, WPN.impact/0.14);
+      _impact.scale.set(0.30+0.45*f, 0.30+0.45*f, 1);
+      _impact.material.opacity = 0.95*f;
+      if(WPN.impact <= 0) _impact.visible = false;
+    }
+  }
+  if(WPN.hitT > 0){
+    WPN.hitT -= dt;
+    if(WPN.hitT <= 0){ const hm = document.getElementById('hitmark'); if(hm) hm.style.opacity = '0'; }
+  }
+  updateFX(dt);
   if(WPN.reloadT > 0){
     WPN.reloadT -= dt;
     if(WPN.reloadT <= 0){ WPN.reloadT = 0; WPN.mag = WPN.magSize; }
@@ -4023,6 +4138,8 @@ const ANI = {
   list: [], down: 0, shots: 0,
   rabbitHitR: 0.62,      // generous: deliberately wider than the model
   bearHitR: 1.45,
+  deerHitR: 0.95,
+  birdHitR: 0.22,
   t: 0
 };
 
@@ -4261,15 +4378,281 @@ function makeBear(){
   return {group:g, head, legs, height:1.75};
 }
 
+
+// ---------- the deer: the animal you can see from across the field ----------
+// Same treatment as the hare: one lathed torso, a neck that carries the head down to
+// the grass and up to look, four long legs with hocks and hooves, antlers, a pale rump
+// patch and a strand-textured coat coloured per vertex.
+function makeDeer(){
+  const g = new THREE.Group();
+  const furMat  = new THREE.MeshLambertMaterial({vertexColors:true, map:HARE_FUR, color:0xb08a63});
+  const eyeMat  = new THREE.MeshLambertMaterial({color:0x100c09});
+  const noseMat = new THREE.MeshLambertMaterial({color:0x241a14});
+  const hornMat = new THREE.MeshLambertMaterial({color:0xa89a7c});
+  const TOP=0x6b4a2e, TOP2=0x7d5a37, BELLY=0xd6c3a4, CREAM=0xe8dcc4;
+
+  const SPH=new THREE.SphereGeometry(1,16,12);
+  const SPH_LO=new THREE.SphereGeometry(1,12,10);
+  const put=(parent, geo, mat, x,y,z, sx,sy,sz)=>{
+    const m=new THREE.Mesh(geo, mat||furMat);
+    m.position.set(x,y,z);
+    if(sx!==undefined) m.scale.set(sx,sy,sz);
+    m.castShadow=true; parent.add(m); return m;
+  };
+
+  // torso: deep chest, barrel middle, heavier rump; 1.06 m nose to tail
+  const prof=[[0.000,0.030],[0.040,0.120],[0.100,0.190],[0.175,0.228],[0.270,0.240],
+              [0.380,0.238],[0.500,0.226],[0.620,0.212],[0.740,0.200],[0.850,0.190],
+              [0.940,0.170],[1.010,0.120],[1.055,0.045]];
+  const pts=prof.map(q=>new THREE.Vector2(q[1],q[0]));
+  const torsoG=new THREE.LatheGeometry(pts,20);
+  torsoG.rotateX(-Math.PI/2);
+  torsoG.scale(0.86,1.02,1.0);
+  torsoG.translate(0,0,0.53);
+  const body=new THREE.Group(); body.position.y=0.74; g.add(body);
+  put(body, _furColor(torsoG, TOP, BELLY, {bellyAt:0.14, blend:0.55}), furMat, 0,0,0);
+  // pale rump patch, the thing that says "deer" from behind
+  put(body, _furColor(SPH.clone(), CREAM, CREAM), furMat, 0,0.045,0.50, 0.135,0.150,0.115);
+  // tail
+  put(body, _furColor(SPH_LO.clone(), CREAM, CREAM), furMat, 0,0.105,0.565, 0.036,0.070,0.040);
+
+  // neck: long, carried up out of the shoulders, with the head on its own pivot
+  const neck=new THREE.Group();
+  neck.position.set(0,0.10,-0.44);
+  neck.rotation.x = -0.55;
+  body.add(neck);
+  const neckG=new THREE.CylinderGeometry(0.070,0.115,0.44,10,1);
+  neckG.translate(0,0.22,0);
+  put(neck, _furColor(neckG, TOP2, BELLY, {bellyAt:0.0, blend:1.0}), furMat, 0,0,0);
+
+  const head=new THREE.Group();
+  head.position.set(0,0.46,0);
+  head.rotation.x = 0.55;          // cancels most of the neck so the skull sits level
+  neck.add(head);
+  put(head, _furColor(SPH.clone(), TOP2, BELLY, {bellyAt:0.10, blend:0.5}), furMat, 0,0,-0.045, 0.088,0.098,0.130);
+  // long narrow muzzle
+  const muzG=new THREE.CylinderGeometry(0.042,0.058,0.20,10,1);
+  muzG.rotateX(Math.PI/2); muzG.translate(0,0,-0.20);
+  put(head, _furColor(muzG, TOP2, BELLY, {bellyAt:0.0, blend:1.0}), furMat, 0,-0.020,0);
+  put(head, SPH_LO.clone(), noseMat, 0,-0.024,-0.300, 0.042,0.030,0.024);
+  for(const sx of [-1,1]){
+    put(head, SPH_LO.clone(), eyeMat, sx*0.072,0.022,-0.100, 0.022,0.024,0.020);
+    // ears: broad blades, held out and back
+    const ear=new THREE.Group();
+    ear.position.set(sx*0.072,0.072,-0.030);
+    ear.rotation.set(-0.25, sx*0.35, sx*0.55);
+    head.add(ear);
+    const eG=SPH.clone(); eG.scale(0.030,0.085,0.058); eG.translate(0,0.078,0);
+    put(ear, _furColor(eG, TOP2, CREAM, {bellyAt:0.0, blend:1.0}), furMat, 0,0,0);
+  }
+  // antlers: two short forked beams, the roe deer kind
+  const antlers=[];
+  for(const sx of [-1,1]){
+    const root=new THREE.Group();
+    root.position.set(sx*0.048,0.098,-0.020);
+    root.rotation.set(-0.22, 0, sx*0.30);
+    head.add(root);
+    const beam=new THREE.CylinderGeometry(0.011,0.016,0.20,6,1);
+    beam.translate(0,0.10,0);
+    put(root, beam, hornMat, 0,0,0);
+    const tine=new THREE.CylinderGeometry(0.008,0.011,0.10,6,1);
+    tine.translate(0,0.05,0);
+    const t=put(root, tine, hornMat, sx*0.030,0.150,-0.020);
+    t.rotation.z = -sx*0.85;
+    const tine2=new THREE.CylinderGeometry(0.007,0.010,0.075,6,1);
+    tine2.translate(0,0.037,0);
+    const t2=put(root, tine2, hornMat, sx*0.008,0.185,-0.045);
+    t2.rotation.x = 0.55;
+    antlers.push(root);
+  }
+
+  // legs: long, with a hock on the hind pair and a hoof that meets the ground
+  const legs=[], knees=[], feet=[];
+  const LEG=new THREE.CylinderGeometry(1,1,1,8,1);
+  const mkLeg=(x,z,front)=>{
+    const hip=new THREE.Group();
+    hip.position.set(x, front?-0.06:0.02, z);
+    body.add(hip);
+    const upLen = front? 0.34 : 0.36, upR = front? 0.040 : 0.062;
+    const upG=LEG.clone(); upG.scale(upR, upLen, upR*1.3); upG.translate(0,-upLen*0.5,0);
+    put(hip, _furColor(upG, TOP, BELLY, {bellyAt:0.0, blend:1.0}), furMat, 0,0,0);
+    const knee=new THREE.Group(); knee.position.set(0,-upLen,0); hip.add(knee);
+    const loLen = 0.32, loR = front? 0.026 : 0.030;
+    const loG=LEG.clone(); loG.scale(loR, loLen, loR); loG.translate(0,-loLen*0.5,0);
+    put(knee, _furColor(loG, TOP2, BELLY, {bellyAt:0.0, blend:1.0}), furMat, 0,0,0);
+    const hoof=put(knee, SPH_LO.clone(), noseMat, 0,-loLen-0.010, front?-0.012:0.006, 0.034,0.026,0.048);
+    knees.push(knee); feet.push(hoof);
+    hip.rotation.x = front ? 0.04 : -0.30;
+    knee.rotation.x = front ? -0.06 : 0.34;
+    return hip;
+  };
+  legs.push(mkLeg(-0.145,-0.34,true));
+  legs.push(mkLeg( 0.145,-0.34,true));
+  legs.push(mkLeg(-0.160, 0.34,false));
+  legs.push(mkLeg( 0.160, 0.34,false));
+
+  return {group:g, head, neck, ears:antlers, legs, knees, feet, body, height:1.45,
+          furMat, mats:[furMat, eyeMat, noseMat, hornMat]};
+}
+
+function _deerAnim(a, dt){
+  const T = ANI.t, k = Math.min(1, dt*6);
+  if(!a.grazing) a.grazing = true;
+  if(!a.grazeT) a.grazeT = 2 + Math.random()*3;
+  if(a.state === 'idle' || a.state === 'alert'){
+    a.grazeT -= dt;
+    if(a.grazeT <= 0){
+      a.grazing = !a.grazing;
+      a.grazeT = a.grazing ? 3.5 + Math.random()*4 : 2 + Math.random()*2.5;
+    }
+  } else a.grazing = false;
+
+  // the neck is what reads: head to the grass, head up to look, head forward to run
+  if(a.neck){
+    let want;
+    if(a.state === 'alert') want = -0.62;
+    else if(a.state === 'flee') want = -0.30;
+    else if(a.state === 'walk') want = -0.44;
+    else want = a.grazing ? 0.42 : -0.50;
+    a.neck.rotation.x += (want - a.neck.rotation.x) * Math.min(1, dt*3.2);
+    a.neck.rotation.z = Math.sin(T*0.7 + (a.ph||0))*0.03;
+  }
+  if(a.head){
+    const want = (a.state==='idle' && a.grazing) ? 0.55 : (a.state==='alert' ? 0.12 : 0.30);
+    a.head.rotation.x += (want - a.head.rotation.x) * Math.min(1, dt*4);
+    if(a.state !== 'alert') a.head.rotation.y = Math.sin(T*0.55 + (a.ph||0))*0.10;
+  }
+  // legs: a walk is a four-beat, a run is a bound with the hind pair together
+  const run = a.state === 'flee', walk = a.state === 'walk';
+  const ph = T*(run?9.5:(walk?3.4:1.0)) + (a.ph||0);
+  for(let i=0;i<a.legs.length;i++){
+    const front = i < 2, side = (i%2)?1:-1;
+    let hipX, kneeX;
+    if(run){
+      const p = ph + (front? Math.PI*0.55 : 0) + (side>0?0.12:0);
+      hipX = front ? -0.55 + Math.sin(p)*0.85 : 0.30 + Math.sin(p)*0.80;
+      kneeX = front ? -0.10 - Math.max(0,-Math.sin(p))*1.0 : 0.30 - Math.max(0,Math.sin(p))*1.0;
+    } else if(walk){
+      const p = ph + (front?0:Math.PI*0.5) + (side>0?Math.PI:0);
+      hipX = Math.sin(p)*0.32;
+      kneeX = 0.30 - Math.max(0, Math.sin(p+1.1))*0.55;
+    } else {
+      hipX = front ? 0.04 : -0.30;
+      kneeX = front ? -0.06 : 0.34;
+    }
+    a.legs[i].rotation.x += (hipX - a.legs[i].rotation.x) * Math.min(1, dt*10);
+    if(a.knees && a.knees[i]) a.knees[i].rotation.x += (kneeX - a.knees[i].rotation.x) * Math.min(1, dt*10);
+  }
+  if(a.body){
+    a.body.rotation.x = run ? 0.06 + Math.sin(ph)*0.05 : (a.grazing && a.state==='idle' ? 0.02 : 0.0);
+    a.bobLift = run ? Math.abs(Math.sin(ph))*0.075 : (walk ? Math.abs(Math.sin(ph))*0.012 : 0);
+  }
+}
+
+// ---------- birds: the cheapest life in a world ----------
+function makeBird(){
+  const g=new THREE.Group();
+  const bodyMat=new THREE.MeshLambertMaterial({vertexColors:true});
+  const beakMat=new THREE.MeshLambertMaterial({color:0xc9a04a});
+  const eyeMat=new THREE.MeshLambertMaterial({color:0x0d0a08});
+  const TOP=0x6d5a42, BELLY=0xd9cfb8;
+  const SPH=new THREE.SphereGeometry(1,12,10);
+  const put=(parent,geo,mat,x,y,z,sx,sy,sz)=>{ const m=new THREE.Mesh(geo,mat||bodyMat);
+    m.position.set(x,y,z); if(sx!==undefined) m.scale.set(sx,sy,sz); m.castShadow=true; parent.add(m); return m; };
+  const body=new THREE.Group(); body.position.y=0.085; g.add(body);
+  put(body, _furColor(SPH.clone(), TOP, BELLY, {bellyAt:0.0, blend:1.0}), bodyMat, 0,0,0, 0.052,0.050,0.078);
+  const head=new THREE.Group(); head.position.set(0,0.045,-0.062); body.add(head);
+  put(head, _furColor(SPH.clone(), TOP, BELLY, {bellyAt:0.0, blend:1.0}), bodyMat, 0,0,0, 0.034,0.034,0.036);
+  const beak=new THREE.ConeGeometry(0.014,0.040,6); beak.rotateX(-Math.PI/2);
+  put(head, beak, beakMat, 0,-0.004,-0.040);
+  for(const sx of [-1,1]) put(head, SPH.clone(), eyeMat, sx*0.024,0.008,-0.014, 0.009,0.009,0.008);
+  // tail
+  const tail=new THREE.ConeGeometry(0.030,0.085,4); tail.rotateX(Math.PI/2);
+  put(body, tail, bodyMat, 0,0.010,0.088);
+  // wings on pivots at the shoulders
+  const wings=[];
+  for(const sx of [-1,1]){
+    const w=new THREE.Group(); w.position.set(sx*0.040,0.020,-0.008); body.add(w);
+    const wg=new THREE.SphereGeometry(1,8,6); wg.scale(0.075,0.010,0.048); wg.translate(sx*0.070,0,0);
+    put(w, _furColor(wg, TOP, BELLY, {bellyAt:0.0, blend:1.0}), bodyMat, 0,0,0);
+    wings.push(w);
+  }
+  // legs: two fine sticks with feet
+  for(const sx of [-1,1]){
+    put(g, new THREE.CylinderGeometry(0.005,0.005,0.075,4), beakMat, sx*0.020,0.040,0.006);
+    put(g, SPH.clone(), beakMat, sx*0.020,0.004,0.000, 0.016,0.006,0.026);
+  }
+  return {group:g, head, wings, body, legs:[], knees:[], height:0.16,
+          mats:[bodyMat, beakMat, eyeMat]};
+}
+
+// a flock crossing the sky: two triangles a bird, flapping, on a looping path
+function setupSkyBirds(){
+  const flock=new THREE.Group();
+  flock.name='skyflock';
+  const mat=new THREE.MeshBasicMaterial({color:0x2b2b2b, side:THREE.DoubleSide, transparent:true, opacity:0.82});
+  const birds=[];
+  for(let i=0;i<9;i++){
+    const b=new THREE.Group();
+    const wingGeo=new THREE.BufferGeometry();
+    wingGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+      0,0,0,  0.62,0.10,-0.22,  0.62,0.10,0.22
+    ]),3));
+    wingGeo.computeVertexNormals();
+    const L=new THREE.Mesh(wingGeo, mat), R=new THREE.Mesh(wingGeo, mat);
+    R.scale.x=-1;
+    b.add(L); b.add(R);
+    const s=0.7+Math.random()*0.7;
+    b.scale.setScalar(s);
+    b.userData={L,R,ph:Math.random()*6.28, off:new THREE.Vector3((Math.random()-0.5)*16,(Math.random()-0.5)*4,(Math.random()-0.5)*16)};
+    flock.add(b); birds.push(b);
+  }
+  scene.add(flock);
+  return {group:flock, birds, t:0, dir:new THREE.Vector3(1,0,0.35).normalize(), centre:new THREE.Vector3(0,42,0), speed:5.5};
+}
+let SKY=null;
+function updateSkyBirds(dt){
+  if(!SKY) return;
+  SKY.t += dt;
+  // the flock crosses the island and comes back from the far side
+  const span=260;
+  const cx = -130 + ((SKY.t*SKY.speed) % span);
+  SKY.centre.set(cx, 40 + Math.sin(SKY.t*0.12)*4, 30 - cx*0.28);
+  for(const b of SKY.birds){
+    const u=b.userData;
+    b.position.copy(SKY.centre).add(u.off);
+    b.rotation.y = Math.atan2(SKY.dir.x, SKY.dir.z);
+    const f=Math.sin(SKY.t*6.5 + u.ph);
+    u.L.rotation.z = 0.30 + f*0.55;
+    u.R.rotation.z = -0.30 - f*0.55;
+  }
+}
+
+function _birdAnim(a, dt){
+  const T=ANI.t, k=Math.min(1,dt*10);
+  if(a.state === 'ground'){
+    // pecking: head down, a little bob, wings folded
+    const bob = Math.sin(T*3.1 + (a.ph||0));
+    if(a.head) a.head.rotation.x += ((bob>0.4 ? 0.85 : 0.10) - a.head.rotation.x)*k;
+    for(let i=0;i<a.wings.length;i++) a.wings[i].rotation.z = (i? -1:-1)*0 + (i? -1.25:1.25);
+    a.bobLift = bob*0.004;
+  } else if(a.state === 'fly'){
+    a.fly = (a.fly||0) + dt;
+    const f = Math.sin(a.fly*26);
+    for(let i=0;i<a.wings.length;i++) a.wings[i].rotation.z = (i? -1:1)*(0.25 + f*0.95);
+    a.bobLift = 0;
+  }
+}
+
 function spawnAnimal(kind, x, z, yaw){
-  const built = kind === 'bear' ? makeBear() : makeHare();
+  const built = kind === 'bear' ? makeBear() : (kind === 'deer' ? makeDeer() : (kind === 'bird' ? makeBird() : makeHare()));
   const g = built.group;
   const y = terrainHeight(x, z);
   g.position.set(x, y, z); g.rotation.y = yaw || 0;
   World.group.add(g);
   const a = {
     kind, group:g, head:built.head, legs:built.legs,
-    x, z, y, yaw: yaw || 0, hp: kind === 'bear' ? 3 : 1,
+    x, z, y, yaw: yaw || 0, hp: kind === 'bear' ? 3 : (kind === 'deer' ? 2 : 1),
     state: 'idle', t: 0, dir: Math.random()*Math.PI*2,
     burst: 0, pause: 0, homeX:x, homeZ:z, alive:true, dead:0
   };
@@ -4278,6 +4661,17 @@ function spawnAnimal(kind, x, z, yaw){
   g.traverse(o=>{ if(o.isMesh && o.material && o.material.color){
     o.material = o.material.clone(); a.mats.push(o.material); } });
   a.ears = built.ears || [];
+  a.neck = built.neck || null;
+  a.wings = built.wings || [];
+  a.state = (kind === 'bird') ? 'ground' : 'idle';
+  // a soft contact shadow so the animal sits in the grass and a downed body reads
+  // against it instead of disappearing into it
+  const shR = kind === 'bear' ? 1.05 : (kind === 'deer' ? 0.62 : (kind === 'bird' ? 0.13 : 0.30));
+  const sh = new THREE.Mesh(new THREE.CircleGeometry(1, 14),
+    new THREE.MeshBasicMaterial({color:0x141a10, transparent:true, opacity:0.34, depthWrite:false}));
+  sh.rotation.x = -Math.PI/2; sh.position.y = 0.014; sh.renderOrder = 1;
+  sh.scale.setScalar(shR); g.add(sh);
+  a.shadow = sh; a.shadowR = shR;
   // a thin amber outline hugging the body, faded in as the animal locks on
   a.outMat = new THREE.MeshBasicMaterial({color:0xffa42a, side:THREE.BackSide,
     transparent:true, opacity:0, depthWrite:false});
@@ -4291,18 +4685,48 @@ function spawnAnimal(kind, x, z, yaw){
   return a;
 }
 
+// a hare standing in the river is not a hare you can hunt: reject any spot that is
+// in the water channel, too near its edge, in the sea, on a cliff, or on a steep face
+function _drySpot(cx, cz, rMin, rMax, tries){
+  for(let i=0;i<tries;i++){
+    const ang=Math.random()*Math.PI*2, r=rMin+Math.random()*(rMax-rMin);
+    const x=cx+Math.cos(ang)*r, z=cz+Math.sin(ang)*r;
+    const h=terrainHeight(x,z);
+    if(h < SEA_Y + 2.6 || h > 60) continue;
+    const ri=riverInfo(x,z);
+    if(ri.d < ri.hw + 7) continue;                 // clear of the water's edge
+    const sx=terrainHeight(x+2,z)-terrainHeight(x-2,z), sz=terrainHeight(x,z+2)-terrainHeight(x,z-2);
+    if(Math.hypot(sx,sz)/4 > 0.26) continue;       // not on a steep face
+    return [x,z];
+  }
+  return null;
+}
+
 function setupAnimals(){
   // a handful in the forest region; one bear in the deep forest
   const spots = [];
   for(let i=0;i<7;i++){
     const ang = Math.random()*Math.PI*2, r = 60 + Math.random()*90;
-    spots.push(['rabbit', Math.cos(ang)*r, Math.sin(ang)*r]);
+    const s = _drySpot(Math.cos(ang)*r, Math.sin(ang)*r, 0, 26, 40);
+    if(s) spots.push(['rabbit', s[0], s[1]]);
   }
   // the meadow the player starts beside: hares have to be findable there, not one
   // animal lost in a field the size of the map
   for(let i=0;i<9;i++){
-    const ang=Math.random()*Math.PI*2, r=10+Math.random()*34;
-    spots.push(['rabbit', 12+Math.cos(ang)*r, 28+Math.sin(ang)*r]);
+    const s = _drySpot(12, 28, 10, 44, 60);
+    if(s) spots.push(['rabbit', s[0], s[1]]);
+  }
+  // deer: out where you can see them from across the field
+  for(let i=0;i<6;i++){
+    const ang=Math.random()*Math.PI*2, r=26+Math.random()*40;
+    const s=_drySpot(Math.cos(ang)*r, 40+Math.sin(ang)*r*0.6, 0, 16, 40);
+    if(s) spots.push(['deer', s[0], s[1]]);
+  }
+  // ground birds: they burst up when he gets close
+  for(let i=0;i<14;i++){
+    const ang=Math.random()*Math.PI*2, r=12+Math.random()*55;
+    const s=_drySpot(Math.cos(ang)*r, 26+Math.sin(ang)*r*0.7, 0, 14, 30);
+    if(s) spots.push(['bird', s[0], s[1]]);
   }
   spots.push(['bear', -110, 95]);
   for(const [k,x,z] of spots){
@@ -4310,6 +4734,7 @@ function setupAnimals(){
     if(y < 2 || y > 60) continue;                  // not in the sea or on a cliff top
     spawnAnimal(k, x, z, Math.random()*Math.PI*2);
   }
+  SKY = setupSkyBirds();
 }
 
 function _moveAnimal(a, dx, dz, spd, dt){
@@ -4336,8 +4761,8 @@ function animalRayHit(origin, dir, maxDist){
   let best = null;
   for(const a of ANI.list){
     if(!a.alive) continue;
-    const r = a.kind === 'bear' ? ANI.bearHitR : ANI.rabbitHitR;
-    const c = new THREE.Vector3(a.x, a.y + (a.kind==='bear'?0.95:0.30), a.z);
+    const r = a.kind === 'bear' ? ANI.bearHitR : (a.kind==='deer' ? ANI.deerHitR : (a.kind==='bird' ? ANI.birdHitR : ANI.rabbitHitR));
+    const c = new THREE.Vector3(a.x, a.y + (a.kind==='bear'?0.95:(a.kind==='deer'?0.88:(a.kind==='bird'?0.10:0.30))), a.z);
     const oc = c.clone().sub(origin);
     const t = oc.dot(dir);
     if(t < 0 || t > maxDist) continue;
@@ -4423,6 +4848,13 @@ function _hareAnim(a, dt){
     a.body.rotation.x = run ? 0.10 + Math.sin(ph)*0.06 : (a.grazing ? 0.14 : 0.0);
     a.body.scale.y = 1 + Math.sin(T*1.5 + a.ph)*0.008;
   }
+  // a hit that does not kill jolts the animal before it bolts
+  if(a.stag > 0){
+    a.stag = Math.max(0, a.stag - dt);
+    const s = a.stag/0.36;
+    if(a.body) a.body.rotation.x -= 0.55*s;
+    if(a.head) a.head.rotation.x -= 0.35*s;
+  }
 }
 
 function updateScoreHud(){
@@ -4432,15 +4864,35 @@ function updateScoreHud(){
 
 function updateAnimals(dt){
   ANI.t += dt;
+  updateSkyBirds(dt);
   const px = player.x, pz = player.z;
   for(const a of ANI.list){
     const g = a.group;
+    if(a.gone){ g.visible = false; continue; }
     if(!a.alive){
       if(a.eye) a.eye.visible = false;
       a.dead += dt;
-      g.rotation.z = Math.min(Math.PI*0.5, a.dead*2.6);      // keel over
-      g.position.y = a.y + 0.10;
-      if(a.dead > 26) g.visible = false;
+      // fall: tip over in half a second, land, settle, and stay down
+      const f = Math.min(1, a.dead/0.5);
+      const tip = Math.PI*0.5 * (0.5 - 0.5*Math.cos(f*Math.PI));
+      const settle = a.dead > 0.5 ? Math.sin(Math.min(1,(a.dead-0.5)/0.4)*Math.PI)*0.06 : 0;
+      g.rotation.z = tip + settle;
+      if(a.legs) for(let i=0;i<a.legs.length;i++){
+        const front = i < 2;
+        const lk = Math.min(1, dt*6);
+        a.legs[i].rotation.x += ((front ? -0.30 : 0.70) - a.legs[i].rotation.x)*lk;
+        if(a.knees && a.knees[i]) a.knees[i].rotation.x += ((front ? -0.55 : -0.95) - a.knees[i].rotation.x)*lk;
+      }
+      if(a.ears) for(const e of a.ears) e.rotation.x += ((-1.35) - e.rotation.x)*Math.min(1, dt*5);
+      if(a.head) a.head.rotation.x += (0.34 - a.head.rotation.x)*Math.min(1, dt*5);
+      if(!a.dustDone && a.dead > 0.5 && typeof puff === 'function'){
+        a.dustDone = true;
+        puff(new THREE.Vector3(a.x, a.y+0.06, a.z), 0x9c8b6b, 9, 0.11, 0.9, 1.3, 0.30);
+      }
+      if(a.shadow && a.dead < 0.6) a.shadow.scale.setScalar(a.shadowR*1.45);
+      const lift = a.kind === 'deer' ? 0.20 : (a.kind === 'bird' ? 0.03 : 0.12);
+      g.position.y = a.y + lift - (a.dead > 0.6 ? 0.02 : 0);
+      if(a.dead > 60) g.visible = false;
       continue;
     }
     const dP = Math.hypot(a.x-px, a.z-pz);
@@ -4449,8 +4901,9 @@ function updateAnimals(dt){
     // debug: hold an animal in a pose for a still frame
     if(window.__freezeAnimals){ a.state='alert'; a.det=0; a.t=999; }
     // ---- can it see him?
-    const range = a.kind === 'bear' ? (a.big ? 40 : 34) : 11;
-    const eyeY = a.y + (a.kind === 'bear' ? 1.35 : 0.80);
+    const range = a.kind === 'bear' ? (a.big ? 40 : 34)
+                : (a.kind === 'deer' ? 26 : (a.kind === 'bird' ? 7 : 11));
+    const eyeY = a.y + (a.kind === 'bear' ? 1.35 : (a.kind === 'deer' ? 1.45 : 0.80));
     const pEyeY = player.y + 1.45;
     let visible = false;
     if(dP < (a.state === 'chase' ? 55 : range) && a.state !== 'flee'){
@@ -4460,13 +4913,13 @@ function updateAnimals(dt){
       } else {
         const fx = -Math.sin(a.yaw), fz = -Math.cos(a.yaw);
         const dot = ((px-a.x)*fx + (pz-a.z)*fz) / Math.max(0.001, dP);
-        const cone = a.kind === 'bear' ? 0.30 : 0.05;
+        const cone = a.kind === 'bear' ? 0.30 : (a.kind === 'deer' ? 0.22 : 0.05);
         if(dot > cone || dP < 3.0) visible = _sightClear(a.x, eyeY, a.z, px, pEyeY, pz);
       }
     }
     if(visible){ a.lsx = px; a.lsz = pz; }
     const moving = _playerSpeed(dt);
-    const rate = a.kind === 'bear' ? 0.85 : 1.5;
+    const rate = a.kind === 'bear' ? 0.85 : (a.kind === 'deer' ? 0.75 : 1.5);
     // standing still helps, but not at arm's length: close up he spots you anyway
     const stillK = moving > 0.6 ? 1.0 : (dP < 12 ? 0.78 : 0.5);
     a.det = Math.max(0, Math.min(1, a.det + (visible
@@ -4497,6 +4950,43 @@ function updateAnimals(dt){
           if(dP > 34) a.state = 'idle';
         }
       }
+    } else if(a.kind === 'deer'){
+      if(a.state === 'idle'){
+        a.t -= dt;
+        if(dP < 16 || a.det >= 0.9){ a.state = 'alert'; a.t = 2.2 + Math.random()*2.0; }
+        else if(a.t <= 0){ a.state = 'walk'; a.t = 2.5 + Math.random()*3.5; a.dir = Math.random()*Math.PI*2; }
+      } else if(a.state === 'walk'){
+        a.t -= dt;
+        if(!_moveAnimal(a, Math.sin(a.dir), Math.cos(a.dir), 1.15, dt)){ a.dir += 1.4; }
+        if(dP < 14 || a.det >= 0.7){ a.state = 'alert'; a.t = 2.0 + Math.random()*2.0; }
+        else if(a.t <= 0){ a.state = 'idle'; a.t = 2 + Math.random()*3; }
+      } else if(a.state === 'alert'){
+        a.t -= dt;
+        // it looks at you and holds still; close in and it breaks
+        a.yaw += (Math.atan2(-(px-a.x), -(pz-a.z)) - a.yaw) * Math.min(1, dt*2.2);
+        if((a.t <= 0 || dP < 8) && !window.__freezeAnimals){
+          a.state = 'flee'; a.dir = Math.atan2(a.x-px, a.z-pz); a.burst = 2.6;
+        }
+      } else if(a.state === 'flee'){
+        a.burst -= dt;
+        _moveAnimal(a, Math.sin(a.dir), Math.cos(a.dir), 6.4, dt);
+        if(dP > 46 && a.burst <= 0){ a.state = 'idle'; a.t = 2; a.det = 0; }
+        if(a.burst <= -2.5){ a.state = 'idle'; a.t = 2; a.det = 0; }
+      }
+    } else if(a.kind === 'bird'){
+      if(a.state !== 'fly'){
+        a.state = 'ground';                 // a bird that is not flying is on the ground
+        a.t -= dt;
+        if(dP < 7 && !window.__freezeAnimals){
+          a.state = 'fly'; a.flyT = 0;
+          a.dir = Math.atan2(a.x-px, a.z-pz) + (Math.random()-0.5)*0.8;
+        }
+      } else if(a.state === 'fly'){
+        a.flyT += dt;
+        _moveAnimal(a, Math.sin(a.dir), Math.cos(a.dir), 8.5, dt);
+        a.y = terrainHeight(a.x, a.z) + Math.min(16, a.flyT*6.0);
+        if(a.flyT > 8.5){ a.gone = true; }
+      }
     } else {
       // bear: chase within 55m, give up after 12s or 70m from home
       if(a.state === 'chase'){
@@ -4522,6 +5012,10 @@ function updateAnimals(dt){
     // a walk cycle so they read as alive
     if(a.kind === 'rabbit'){
       _hareAnim(a, dt);
+    } else if(a.kind === 'deer'){
+      _deerAnim(a, dt);
+    } else if(a.kind === 'bird'){
+      _birdAnim(a, dt);
     } else {
       const swing = Math.sin(ANI.t*10) * (a.state==='chase' ? 0.55 : 0.12);
       for(let i=0;i<a.legs.length;i++){
