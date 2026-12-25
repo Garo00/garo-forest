@@ -163,6 +163,22 @@
    the loading screen instead. */
 (function(){
   var tt=document.getElementById('loadTitle'); if(tt) tt.textContent=document.title;
+  // A phone unlocks audio only inside a real touch, and the first touch usually lands on the
+  // loading screen - before the game's audio module exists. So the context is created here,
+  // on that first touch, and the game adopts it when it loads.
+  (function(){
+    var C = window.AudioContext || window.webkitAudioContext;
+    function makeCtx(){
+      if(window.__audioCtx || !C) return;
+      try{ window.__audioCtx = new C({latencyHint:'interactive'}); }catch(e){}
+      window.removeEventListener('pointerdown', makeCtx, true);
+      window.removeEventListener('keydown', makeCtx, true);
+      window.removeEventListener('touchstart', makeCtx, true);
+    }
+    window.addEventListener('pointerdown', makeCtx, true);
+    window.addEventListener('keydown', makeCtx, true);
+    window.addEventListener('touchstart', makeCtx, true);
+  })();
   var bar=document.getElementById('loadBar'), pctEl=document.getElementById('loadPct'),
       what=document.getElementById('loadWhat'), errEl=document.getElementById('loadErr');
   var total=0, done=0;

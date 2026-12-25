@@ -1100,7 +1100,9 @@ function buildSea(){
   g.computeVertexNormals();
   const mat=new THREE.ShaderMaterial({
     transparent:false, depthWrite:true, side:THREE.DoubleSide,
-    uniforms:{ uTime:{value:0}, uDeep:{value:new THREE.Color(0x1f6f8b)}, uShallow:{value:new THREE.Color(0x69c2c6)} },
+    // the sea read as a pale turquoise sheet next to a deep green forest: darker and greener
+    // now, so the water belongs to the coast instead of fighting it
+    uniforms:{ uTime:{value:0}, uDeep:{value:new THREE.Color(0x123243)}, uShallow:{value:new THREE.Color(0x2c6266)} },
     vertexShader:`
       uniform float uTime; varying vec3 vW; varying float vS;
       attribute float aShore;
@@ -1166,6 +1168,10 @@ function buildWater(){
   }
   for(let i=0;i<N;i++)for(let j=0;j<cols;j++){
     const a=i*(cols+1)+j, b=a+1, c2=a+cols+1, d=c2+1;
+    // the river's high ground runs past the cave, and its surface sat 0.6 m above the
+    // cave floor: a sheet of water inside the cave. Nothing is drawn inside the footprint.
+    const mx=(pos[a*3]+pos[d*3])*0.5, mz=(pos[a*3+2]+pos[d*3+2])*0.5;
+    if(Math.hypot(mx-CAVE.x, mz-CAVE.z) < CAVE.rx*1.18) continue;
     idx.push(a,c2,b, b,c2,d);
   }
   const g=new THREE.BufferGeometry();
@@ -1548,6 +1554,7 @@ function buildRocks(){
   const parts=[];
   const base=new THREE.IcosahedronGeometry(1,0);
   const baseHi=new THREE.IcosahedronGeometry(1,1);   // big stones get real facets, not four flat planes
+  const baseRound=new THREE.IcosahedronGeometry(1,2); // stones he can walk up to: round, not wedges
   const m4=new THREE.Matrix4(), q=new THREE.Quaternion(), sc=new THREE.Vector3(), tr=new THREE.Vector3(), e=new THREE.Euler();
   for(let i=0;i<150;i++){
     const x=rand(-HALF+5, HALF-5), z=rand(-HALF+5, HALF-5);
@@ -1669,8 +1676,16 @@ function caveInteriorMaterial(glowPos, mouthPos, side){
         float lit = 0.66 + 1.42/(1.0+d*d*1.15) + 0.40/(1.0+dm*dm*0.42);
         // neutral cool rock, warming only in the pocket right around the crystals
         vec3 tint = mix(vec3(0.72,0.76,0.88), uGlowCol, clamp((lit-0.85)*1.15,0.0,1.0));
-        float facet = 0.90 + 0.20*fract(sin(dot(vC,vec3(91.7,37.3,17.1)))*43758.5453);
-        vec3 col = vC*lit*tint*facet;
+        // two scales of mottle: one per vertex, one on a 40 cm world grid, so the shell
+        // reads as broken rock at arm's length instead of a smooth painted tunnel
+        float n1 = fract(sin(dot(vC,vec3(91.7,37.3,17.1)))*43758.5453);
+        vec3 cell = floor(vW*2.4);
+        float n2 = fract(sin(dot(cell,vec3(12.9898,78.233,37.719)))*43758.5453);
+        float n3 = fract(sin(dot(floor(vW*0.9),vec3(39.346,11.135,83.155)))*43758.5453);
+        float facet = 0.60 + 0.30*n1 + 0.34*n2 + 0.26*n3;
+        // damp patches pick up a colder, greener cast; dry faces stay neutral
+        vec3 mottle = mix(vec3(1.0), vec3(0.88,0.97,0.90), smoothstep(0.55,0.95,n3)*0.7);
+        vec3 col = vC*lit*tint*facet*mottle;
         col = pow(clamp(col,0.0,1.0), vec3(0.65));   // lift the darks so rock reads, not void
         gl_FragColor=vec4(col, 1.0);
       }`
@@ -1691,14 +1706,32 @@ function buildCave(){
   const shellMat=caveInteriorMaterial(glowW, mouthW, THREE.DoubleSide);
   const floorMat=caveInteriorMaterial(glowW, mouthW, THREE.DoubleSide);
 
-  const inner=caveShellGeometry(R*0.96, H*0.84, R*0.96, 14, 44, 1.0, 0.12);
+  // the inside is a surface a player stands in, so it gets more subdivision than the
+  // outside needs: at 14x44 the facets read as big flat triangles at arm's length
+  const inner=caveShellGeometry(R*0.96, H*0.84, R*0.96, 22, 64, 1.0, 0.12);
   group.add(new THREE.Mesh(inner, shellMat));
 
-  const stoneMat=new THREE.MeshLambertMaterial({color:0x2b2620, side:THREE.BackSide});
-  const throat=new THREE.CylinderGeometry(2.55, 2.30, 7.0, 16, 1, true);
+  // the throat is the first thing he sees from inside: 16 segments put metre-wide flat
+  // faces right in his face, so it gets a lot more of them. It also has to be the same
+  // rock as the rest of the interior - a plain dark Lambert cylinder read as brown
+  // cardboard, because nothing in it varies and nothing in it is lit like stone.
+  const throat=new THREE.CylinderGeometry(2.55, 2.30, 7.0, 40, 8, true);
   throat.rotateX(Math.PI/2);
   throat.translate(0,0,-3.5);
-  const throatMesh=new THREE.Mesh(throat, stoneMat);
+  {
+    const tp=throat.attributes.position, tc=new Float32Array(tp.count*3);
+    for(let i=0;i<tp.count;i++){
+      const x=tp.getX(i), y=tp.getY(i), z=tp.getZ(i);
+      const n=0.5+0.5*Math.sin(x*3.1+y*2.3+z*4.7);
+      const m=0.5+0.5*Math.sin(x*7.7+z*9.1+y*5.3);
+      // the shader lifts darks (pow 0.65), so the tunnel stone has to start almost black
+      // or it reads as a pale concrete collar round the mouth from the trail
+      const v=0.030+0.025*n+0.015*m;
+      tc[i*3]=v*0.92; tc[i*3+1]=v*0.96; tc[i*3+2]=v*1.10;
+    }
+    throat.setAttribute('color', new THREE.BufferAttribute(tc,3));
+  }
+  const throatMesh=new THREE.Mesh(throat, shellMat);
   throatMesh.position.set(dcx*12.6, 2.30, dcz*12.6);
   throatMesh.rotation.y = Math.atan2(dcx, dcz);
   group.add(throatMesh);
@@ -1721,7 +1754,7 @@ function buildCave(){
       fp.setY(i, (fbm(x*0.5+3, z*0.5+9, 2)-0.5)*0.22);
     }
     const flc=new Float32Array(fp.count*3);
-    const fc=new THREE.Color(0x6a6157), fd=new THREE.Color(0x40382f);
+    const fc=new THREE.Color(0x4b463d), fd=new THREE.Color(0x272219);
     for(let i=0;i<fp.count;i++){
       const x=fp.getX(i), z=fp.getZ(i);
       const rr=Math.min(1, Math.hypot(x,z)/(R*0.99));
@@ -1731,8 +1764,13 @@ function buildCave(){
     }
     fl.setAttribute('color', new THREE.BufferAttribute(flc,3));
   }
-  const floor=new THREE.Mesh(fl, new THREE.MeshLambertMaterial({vertexColors:true, color:0xffffff, side:THREE.DoubleSide, flatShading:true}));
-  floor.position.y=0.05;
+  // the cave stands on open terrain, so the world's own green ground sits at the same
+  // height as this slab and z-fights with it: the inside was a speckled mix of dirt and
+  // grass. polygon offset makes the slab win the depth test without moving it, so the
+  // player still stands on the terrain he walks on and does not sink into the floor.
+  const floor=new THREE.Mesh(fl, new THREE.MeshLambertMaterial({vertexColors:true, color:0xffffff, side:THREE.DoubleSide, flatShading:true,
+    polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-4}));
+  floor.position.y=0.09;
   group.add(floor);
 
   // rubble on the cave floor
@@ -1804,9 +1842,13 @@ function buildCave(){
   const parts=[];
   const base=new THREE.IcosahedronGeometry(1,0);
   const baseHi=new THREE.IcosahedronGeometry(1,1);   // big stones get real facets, not four flat planes
+  const baseRound=new THREE.IcosahedronGeometry(1,2); // stones he can walk up to: round, not wedges
   const rock=(x,y,z,sx,sy,sz,color,jit)=>{
     m4.compose(tr.set(x,y,z), q.setFromEuler(e.set(rand(0,3),rand(0,3),rand(0,3))), sc.set(sx,sy,sz));
-    parts.push({geo:(sx*sy*sz > 2.2 ? baseHi : base), matrix:m4.clone(), color, jitter:jit});
+    // the jambs and the lintel are the stones a player stands next to at the mouth: they get
+    // a much denser sphere so the inside of the cave is not a handful of flat wedges
+    const vol = sx*sy*sz;
+    parts.push({geo:(vol > 6 ? baseRound : vol > 2.2 ? baseHi : base), matrix:m4.clone(), color, jitter:jit});
   };
   // these sit under a sun plus a strong hemisphere fill, so the base colour has to be
   // much darker than the stone it should read as: at 0x3b382f and up it came out chalk
@@ -4259,6 +4301,9 @@ function gfPlace(px, pz){
   if(ri.d < RIVER_HW*0.85) return;                   // in the stream
   const td = trailDist(x, z);
   if(td < 1.45) return;                              // worn path is bare
+  // nothing grows inside the cave: the rock pile stands on open terrain, so without
+  // this the mouth is floored with bright grass and the inside reads as outdoors
+  if(Math.hypot(x-CAVE.x, z-CAVE.z) < CAVE.rx*1.02) return;
   if(regionAt(x, z).desert > 0.55 && R() < 0.8) return;
 
   let tall = 1;
@@ -6858,7 +6903,12 @@ scene.add(buildCave());
     var AC = window.AudioContext || window.webkitAudioContext;
     if(!AC) return;
     try {
-      if(!AU.ctx){ AU.ctx = new AC({ latencyHint:"interactive" }); graph(AU.ctx); }
+      if(!AU.ctx){
+        // the page loader may already have created the context inside the player's first
+        // touch; adopt it rather than making a second one that starts suspended
+        AU.ctx = window.__audioCtx || new AC({ latencyHint:"interactive" });
+        graph(AU.ctx);
+      }
       AU.on = true;
       nudge(0);
     } catch(e){ AU.err = String(e && e.message || e); }
@@ -6878,6 +6928,8 @@ scene.add(buildCave());
       window.removeEventListener('touchstart', gesture, true);
     }
   }
+  // if the loader already made a context from an earlier touch, adopt it now
+  if(window.__audioCtx){ try{ unlock(); }catch(e){ AU.err = String(e && e.message || e); } }
   window.addEventListener('pointerdown', gesture, true);
   window.addEventListener('keydown', gesture, true);
   window.addEventListener('touchstart', gesture, true);
