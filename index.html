@@ -4367,7 +4367,7 @@ function makeHare(){
   torsoG.rotateX(-Math.PI/2);            // axis now runs along -Z
   torsoG.scale(0.80,1.02,1.0);           // narrow across, a touch tall
   torsoG.translate(0,0,0.242);           // rump at +Z, chest at -Z
-  const body=new THREE.Group(); body.position.y=0.262; g.add(body);
+  const body=new THREE.Group(); body.position.y=0.222; g.add(body);
   put(body, _furColor(torsoG, TOP, BELLY), furMat, 0,0,0);
 
   // tail, tucked up on the rump
@@ -4414,13 +4414,13 @@ function makeHare(){
     const hip=new THREE.Group();
     hip.position.set(x, front?-0.040:0.006, z);
     body.add(hip);
-    const upLen = front? 0.088 : 0.150, upR = front? 0.019 : 0.046;
+    const upLen = front? 0.110 : 0.150, upR = front? 0.019 : 0.046;
     const upG=LEG.clone(); upG.scale(upR, upLen, upR*(front?1:1.25)); upG.translate(0,-upLen*0.5,0);
     put(hip, _furColor(upG, TOP, BELLY, {bellyAt:0.0, blend:1.0}), furMat, 0,0,0);
     const knee=new THREE.Group();
     knee.position.set(0,-upLen,0);
     hip.add(knee);
-    const loLen = front? 0.078 : 0.152, loR = front? 0.014 : 0.023;
+    const loLen = front? 0.099 : 0.152, loR = front? 0.014 : 0.023;
     const loG=LEG.clone(); loG.scale(loR, loLen, loR); loG.translate(0,-loLen*0.5,0);
     put(knee, _furColor(loG, TOP2, BELLY, {bellyAt:0.0, blend:1.0}), furMat, 0,0,0);
     // a foot that reads as a foot: flat, long, sitting on the ground
@@ -4430,6 +4430,7 @@ function makeHare(){
     hip.rotation.x = front ? 0.10 : 1.05;
     knee.rotation.x = front ? -0.12 : -1.30;
     legInfo.push({hip, knee, l1:upLen, l2:loLen, bend:1, front, xOff:x,
+                  off:[-0.008, front? -0.014 : -0.030],
                   restHip:hip.rotation.x, restKnee:knee.rotation.x});
     return hip;
   };
@@ -4570,6 +4571,7 @@ function makeDeer(){
     hip.rotation.x = front ? 0.04 : -0.30;
     knee.rotation.x = front ? -0.06 : 0.34;
     legInfo.push({hip, knee, l1:upLen, l2:loLen, bend: front?1:-1, front, xOff:x,
+                  off:[-0.010, front? -0.012 : 0.006],
                   restHip:hip.rotation.x, restKnee:knee.rotation.x});
     return hip;
   };
@@ -4931,13 +4933,14 @@ function _plantFeet(a, dt, gait, speed, reach){
   if(!L || !L.length) return false;
   if(a.dead || a.alive === false) return true;      // the death pose owns the legs
   if(!a.plant) a.plant = [null,null,null,null];
+  if(!a.plantPrev) a.plantPrev = [false,false,false,false];
   if(a.gaitName !== gait){ a.gaitName = gait; a.gaitT = 0; a.plant = [null,null,null,null]; }
   a.gaitT = (a.gaitT || 0) + dt;
   const duty = GAIT_DUTY[gait], offs = GAIT_OFF[gait];
   // how far a foot can sweep and still be reached: set by the leg's own slack,
   // so the stride is never longer than the limb can cover
   const slack = Math.sqrt(Math.max(0.0009, Math.pow((a.legSpan||0.5)*0.97, 2) - Math.pow((a.legR||0.25)*0.985, 2)));
-  const halfStride = Math.max(0.03, Math.min(slack*0.85, (a.legR||0.25)*Math.sin(reach)));
+  const halfStride = Math.max(0.03, Math.min(slack*0.65, (a.legR||0.25)*Math.sin(reach)));
   const sweep = 2*halfStride;
   const T = _pclamp(sweep / (duty * Math.max(0.2, speed)), 0.13, 1.05);
   const phase = (a.gaitT / T) % 1;
@@ -4949,10 +4952,18 @@ function _plantFeet(a, dt, gait, speed, reach){
     const leg = L[i];
     const lp = (phase + offs[i]) % 1;
     const stance = lp < duty;
-    const landX = a.x + fx*halfStride, landZ = a.z + fz*halfStride;
+    if(!a.stance) a.stance = [];
+    a.stance[i] = stance;
+    leg.hip.getWorldPosition(_pv1);
+    // the stride is measured from the leg's own hip, not the middle of the body:
+    // a hind hip sits a third of a metre back, and aiming from the centre throws
+    // the plant out of the leg's reach
+    const landX = _pv1.x + fx*halfStride, landZ = _pv1.z + fz*halfStride;
     let fxw, fzw, fy;
     if(stance){
-      if(!a.plant[i]) a.plant[i] = {x:landX, z:landZ};
+      // a new stance takes a new footprint: without this the leg stays nailed to
+      // the first plant of its life and gets dragged along behind the animal
+      if(!a.plantPrev[i] || !a.plant[i]) a.plant[i] = {x:landX, z:landZ};
       fxw = a.plant[i].x; fzw = a.plant[i].z;
       fy = terrainHeight(fxw, fzw);
     } else {
@@ -4963,20 +4974,34 @@ function _plantFeet(a, dt, gait, speed, reach){
       const lift = Math.sin(Math.PI*u) * (a.legSpan||0.5) * 0.26;
       fy = Math.max(terrainHeight(fxw, fzw), terrainHeight(prev.x, prev.z)) + lift;
     }
-    leg.hip.getWorldPosition(_pv1);
     const dy = fy - _pv1.y;
     const fwd = (fxw - _pv1.x)*fx + (fzw - _pv1.z)*fz;
     const sc = a.legScale || 1;
     const l1 = leg.l1*sc, l2 = leg.l2*sc;
+    const off = leg.off || [0, 0];
     const dmax = (l1 + l2) * 0.985;
-    let D = Math.hypot(dy, fwd);
-    if(D > dmax){ drop = Math.max(drop, D - dmax); D = dmax; }   // the body vaults, not the foot
-    D = Math.max(D, Math.abs(l1 - l2) + 0.02);
-    const A = Math.atan2(fwd, -dy);
-    const al = Math.acos(_pclamp((l1*l1 + D*D - l2*l2)/(2*l1*D), -1, 1));
-    const be = Math.acos(_pclamp((l1*l1 + l2*l2 - D*D)/(2*l1*l2), -1, 1));
-    leg.hip.rotation.x = A + leg.bend*al;
-    leg.knee.rotation.x = -leg.bend*(Math.PI - be);
+    // the hoof hangs off the end of the bone, so aim the hoof at the plant and
+    // let the ankle follow: two passes are enough to settle it
+    let ty = dy, tz = -fwd, r = leg.restHip, kk = leg.restKnee;
+    for(let it=0; it<3; it++){
+      let D = Math.hypot(ty, tz);
+      if(D > dmax){ drop = Math.max(drop, D - dmax); D = dmax; }  // the body vaults, not the foot
+      D = Math.max(D, Math.abs(l1 - l2) + 0.02);
+      const A = Math.atan2(-tz, -ty);
+      const al = Math.acos(_pclamp((l1*l1 + D*D - l2*l2)/(2*l1*D), -1, 1));
+      const be = Math.acos(_pclamp((l1*l1 + l2*l2 - D*D)/(2*l1*l2), -1, 1));
+      r = A + leg.bend*al;
+      kk = -leg.bend*(Math.PI - be);
+      if(!off[0] && !off[1]) break;
+      const th = r + kk;
+      const hy = -l1*Math.cos(r) - l2*Math.cos(th) + (off[0]*Math.cos(th) - off[1]*Math.sin(th));
+      const hz = -l1*Math.sin(r) - l2*Math.sin(th) + (off[0]*Math.sin(th) + off[1]*Math.cos(th));
+      ty += dy - hy;
+      tz += (-fwd) - hz;
+    }
+    leg.hip.rotation.x = r;
+    leg.knee.rotation.x = kk;
+    a.plantPrev[i] = stance;
   }
   // ride height: smoothed, because a body has mass and cannot turn a corner at
   // every footfall
