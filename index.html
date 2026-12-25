@@ -2717,6 +2717,35 @@ function makeGrassTuftTexture(){
   t.generateMipmaps=true;
   return t;
 }
+// ── wind: a lattice noise field on a plain float hash (no GLSL3 needed) ──────
+// Ported from boona13/threejs-grass-water-shaders (MIT), src/grass/windNoise.glsl.ts.
+// The original uses uintBitsToFloat under THREE.GLSL3; this is the same lattice
+// sampled with a fract-based hash so it runs in the GLSL1 materials we already use.
+const WIND_GLSL = `
+float windHash(vec2 p){
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float windNoise(vec2 xz, float t){
+  vec2 uv = xz * 0.1 + vec2(t * 1.2, 0.0);
+  vec2 i = floor(uv), f = fract(uv);
+  vec2 s = f * f * (3.0 - 2.0 * f);
+  float n00 = windHash(i);
+  float n10 = windHash(i + vec2(1.0, 0.0));
+  float n01 = windHash(i + vec2(0.0, 1.0));
+  float n11 = windHash(i + vec2(1.0, 1.0));
+  return mix(mix(n00, n10, s.x), mix(n01, n11, s.x), s.y);
+}
+`;
+// push field: grass lies away from two moving points - his legs, and whatever
+// bolts through the field (a hare, a deer). Same idea as pushCenter/pushRadius/
+// pushStrength in the source GrassField.ts, doubled so an animal also parts it.
+const GRASS_PUSH = {
+  c0: { value: new THREE.Vector2(0, 0) }, r0: { value: 1.15 }, s0: { value: 0.30 },
+  c1: { value: new THREE.Vector2(0, 0) }, r1: { value: 0.00 }, s1: { value: 0.00 },
+};
+
 const GRASS_CARD_MAT = (()=>{
   const m = new THREE.MeshLambertMaterial({
     map: makeGrassTuftTexture(), alphaTest: 0.40, transparent: false,
@@ -2724,18 +2753,49 @@ const GRASS_CARD_MAT = (()=>{
   });
   m.onBeforeCompile = (sh)=>{
     sh.uniforms.uTime = LEAF_U;
-    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace(
+    sh.uniforms.uPush0 = GRASS_PUSH.c0; sh.uniforms.uPushR0 = GRASS_PUSH.r0; sh.uniforms.uPushS0 = GRASS_PUSH.s0;
+    sh.uniforms.uPush1 = GRASS_PUSH.c1; sh.uniforms.uPushR1 = GRASS_PUSH.r1; sh.uniforms.uPushS1 = GRASS_PUSH.s1;
+    sh.vertexShader = `
+      uniform float uTime;
+      uniform vec2 uPush0; uniform float uPushR0; uniform float uPushS0;
+      uniform vec2 uPush1; uniform float uPushR1; uniform float uPushS1;
+      ${WIND_GLSL}
+    ` + sh.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
        #ifdef USE_INSTANCING
          vec3 _tph = instanceMatrix[3].xyz;
+         vec3 _isc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
        #else
-         vec3 _tph = vec3(0.0);
+         vec3 _tph = vec3(0.0); vec3 _isc = vec3(1.0);
        #endif
-       float _tw = clamp(transformed.y + 0.5, 0.0, 1.0);
-       float _tp = _tph.x*0.85 + _tph.z*0.63;
-       float _ts = (sin(uTime*1.9 + _tp)*0.055 + sin(uTime*3.3 + _tp*1.6)*0.022) * _tw;
-       transformed.x += _ts; transformed.z += _ts*0.55;`);
+       float _tip = clamp(transformed.y + 0.5, 0.0, 1.0);
+       _tip *= _tip;                                   // tips move, roots stay planted
+       // two octaves of the wind lattice, sampled in world space so a gust
+       // travels across the field instead of every card shivering on its own
+       float _n1 = windNoise(_tph.xz, uTime * 1.10);
+       float _n2 = windNoise(_tph.xz + vec2(13.7, -9.1), uTime * 1.02);
+       float _amp = _isc.y * (0.13 + (_n1 * 0.72 + _n2 * 0.42) * 0.48);
+       float _flut = sin(uTime * 3.4 + _tph.x * 1.9 + _tph.z * 1.4) * _isc.y * 0.030;
+       transformed.x += (0.82 * _amp + _flut) * _tip / max(_isc.x, 1e-3);
+       transformed.z += (0.57 * _amp + _flut * 0.6) * _tip / max(_isc.z, 1e-3);
+       // push field
+       vec2 _pm = vec2(0.0); float _flat = 0.0;
+       if(uPushR0 > 1e-3){
+         vec2 _d0 = _tph.xz - uPush0;
+         float _f0 = 1.0 - smoothstep(0.0, uPushR0, length(_d0)); _f0 *= _f0;
+         _pm += normalize(_d0 + vec2(1e-4, 0.0)) * (uPushS0 * _f0);
+         _flat = max(_flat, _f0);
+       }
+       if(uPushR1 > 1e-3){
+         vec2 _d1 = _tph.xz - uPush1;
+         float _f1 = 1.0 - smoothstep(0.0, uPushR1, length(_d1)); _f1 *= _f1;
+         _pm += normalize(_d1 + vec2(1e-4, 0.0)) * (uPushS1 * _f1);
+         _flat = max(_flat, _f1);
+       }
+       transformed.x += _pm.x * _tip / max(_isc.x, 1e-3);
+       transformed.z += _pm.y * _tip / max(_isc.z, 1e-3);
+       transformed.y *= 1.0 - _flat * 0.30 * _tip;`);
   };
   return m;
 })();
@@ -3372,6 +3432,29 @@ function grassFieldStep(px, pz){
     scene.add(GF.mesh);
   }
   if(GF.px > 1e8 || Math.hypot(px-GF.px, pz-GF.pz) > 11) gfStart(px, pz);
+  // wind + push field: the grass lies away from his legs, and from whatever is
+  // bolting through it. c1 follows the nearest running animal, if there is one.
+  GRASS_PUSH.c0.value.set(px, pz);
+  GRASS_PUSH.r0.value = (typeof window!=='undefined' && window.__pushR0 !== undefined) ? window.__pushR0 : 1.15;
+  GRASS_PUSH.s0.value = 0.28;
+  GRASS_PUSH.r1.value = 0; GRASS_PUSH.s1.value = 0;
+  if(typeof ANI !== 'undefined' && ANI.list){
+    let best = null, bd = 1e9;
+    for(let i=0;i<ANI.list.length;i++){
+      const a = ANI.list[i];
+      if(a.gone) continue;
+      if(a.kind === 'rabbit' && a.state !== 'flee') continue;
+      if(a.kind === 'deer' && a.state !== 'flee' && a.state !== 'walk') continue;
+      if(a.kind === 'bird' || a.kind === 'bear') continue;
+      const d = Math.hypot(a.x-px, a.z-pz);
+      if(d < bd && d < 16){ bd = d; best = a; }
+    }
+    if(best){
+      GRASS_PUSH.c1.value.set(best.x, best.z);
+      GRASS_PUSH.r1.value = best.kind === 'deer' ? 1.30 : 0.55;
+      GRASS_PUSH.s1.value = 0.36;
+    }
+  }
   let budget = GF.step;
   while(GF.cand < GF.cap && budget-- > 0){ GF.cand++; gfPlace(GF.px, GF.pz); }
   if(GF.cand >= GF.cap) GF.busy = false;
@@ -4139,7 +4222,7 @@ const ANI = {
   rabbitHitR: 0.62,      // generous: deliberately wider than the model
   bearHitR: 1.45,
   deerHitR: 0.95,
-  birdHitR: 0.22,
+  birdHitR: 0.34,
   t: 0
 };
 
@@ -4555,34 +4638,41 @@ function makeBird(){
   const bodyMat=new THREE.MeshLambertMaterial({vertexColors:true});
   const beakMat=new THREE.MeshLambertMaterial({color:0xc9a04a});
   const eyeMat=new THREE.MeshLambertMaterial({color:0x0d0a08});
-  const TOP=0x6d5a42, BELLY=0xd9cfb8;
+  const TOP=0x6b563c, BELLY=0xd9cdb0;
   const SPH=new THREE.SphereGeometry(1,12,10);
   const put=(parent,geo,mat,x,y,z,sx,sy,sz)=>{ const m=new THREE.Mesh(geo,mat||bodyMat);
     m.position.set(x,y,z); if(sx!==undefined) m.scale.set(sx,sy,sz); m.castShadow=true; parent.add(m); return m; };
-  const body=new THREE.Group(); body.position.y=0.085; g.add(body);
-  put(body, _furColor(SPH.clone(), TOP, BELLY, {bellyAt:0.0, blend:1.0}), bodyMat, 0,0,0, 0.052,0.050,0.078);
-  const head=new THREE.Group(); head.position.set(0,0.045,-0.062); body.add(head);
-  put(head, _furColor(SPH.clone(), TOP, BELLY, {bellyAt:0.0, blend:1.0}), bodyMat, 0,0,0, 0.034,0.034,0.036);
-  const beak=new THREE.ConeGeometry(0.014,0.040,6); beak.rotateX(-Math.PI/2);
-  put(head, beak, beakMat, 0,-0.004,-0.040);
-  for(const sx of [-1,1]) put(head, SPH.clone(), eyeMat, sx*0.024,0.008,-0.014, 0.009,0.009,0.008);
-  // tail
-  const tail=new THREE.ConeGeometry(0.030,0.085,4); tail.rotateX(Math.PI/2);
-  put(body, tail, bodyMat, 0,0.010,0.088);
-  // wings on pivots at the shoulders
+  // a gamebird: long body, tail cocked up, wings carried on the back, and it
+  // stands tall enough on its legs to clear the grass it lives in
+  const body=new THREE.Group(); body.position.y=0.112; g.add(body);
+  put(body, _furColor(SPH.clone(), TOP, BELLY, {bellyAt:0.0, blend:1.0}), bodyMat, 0,0,0, 0.056,0.060,0.098);
+  const head=new THREE.Group(); head.position.set(0,0.062,-0.076); body.add(head);
+  put(head, _furColor(SPH.clone(), 0x5a4630, 0xd9cdb0, {bellyAt:0.0, blend:1.0}), bodyMat, 0,0,0, 0.038,0.038,0.040);
+  const beak=new THREE.ConeGeometry(0.015,0.048,6); beak.rotateX(-Math.PI/2);
+  put(head, beak, beakMat, 0,-0.006,-0.046);
+  for(const sx of [-1,1]) put(head, SPH.clone(), eyeMat, sx*0.026,0.010,-0.016, 0.010,0.010,0.009);
+  // tail: a fan cocked up and back, the clearest read of a gamebird
+  const tail=new THREE.ConeGeometry(0.042,0.130,4); tail.rotateX(Math.PI/2 - 0.42);
+  put(body, tail, bodyMat, 0,0.030,0.104);
+  const tailBar=tail.clone(); tailBar.scale(0.9,0.9,0.55);
+  put(body, tailBar, beakMat, 0,0.052,0.112);
+  // folded wings: dark upper, pale trailing edge, so the wing line shows
   const wings=[];
   for(const sx of [-1,1]){
-    const w=new THREE.Group(); w.position.set(sx*0.040,0.020,-0.008); body.add(w);
-    const wg=new THREE.SphereGeometry(1,8,6); wg.scale(0.075,0.010,0.048); wg.translate(sx*0.070,0,0);
-    put(w, _furColor(wg, TOP, BELLY, {bellyAt:0.0, blend:1.0}), bodyMat, 0,0,0);
+    const w=new THREE.Group(); w.position.set(sx*0.044,0.030,-0.010); body.add(w);
+    const wg=new THREE.SphereGeometry(1,8,6); wg.scale(0.072,0.014,0.056); wg.translate(sx*0.066,0,0);
+    put(w, _furColor(wg, 0x54412c, 0x8a7a5c, {bellyAt:0.0, blend:1.0}), bodyMat, 0,0,0);
+    const bar=new THREE.SphereGeometry(1,6,4); bar.scale(0.070,0.006,0.014); bar.translate(sx*0.070,-0.004,0.030);
+    put(w, bar, bodyMat, 0,0,0, 1,1,1);
     wings.push(w);
   }
-  // legs: two fine sticks with feet
+  // legs: fine sticks long enough to stand the bird proud of the grass
   for(const sx of [-1,1]){
-    put(g, new THREE.CylinderGeometry(0.005,0.005,0.075,4), beakMat, sx*0.020,0.040,0.006);
-    put(g, SPH.clone(), beakMat, sx*0.020,0.004,0.000, 0.016,0.006,0.026);
+    put(g, new THREE.CylinderGeometry(0.005,0.005,0.098,4), beakMat, sx*0.022,0.052,0.004);
+    put(g, SPH.clone(), beakMat, sx*0.022,0.005,0.000, 0.018,0.006,0.030);
   }
-  return {group:g, head, wings, body, legs:[], knees:[], height:0.16,
+  g.scale.setScalar(2.3);
+  return {group:g, head, wings, body, legs:[], knees:[], height:0.42,
           mats:[bodyMat, beakMat, eyeMat]};
 }
 
@@ -4625,6 +4715,22 @@ function updateSkyBirds(dt){
     const f=Math.sin(SKY.t*6.5 + u.ph);
     u.L.rotation.z = 0.30 + f*0.55;
     u.R.rotation.z = -0.30 - f*0.55;
+  }
+}
+
+function _birdBurst(a, px, pz){
+  const up = (b)=>{
+    b.state = 'fly'; b.flyT = 0;
+    b.dir = Math.atan2(b.x-px, b.z-pz) + (Math.random()-0.5)*0.9;
+    if(typeof puff === 'function')
+      puff(new THREE.Vector3(b.x, b.y + 0.06, b.z), 0xa89878, 3, 0.11, 0.5, 0.45, 0.7);
+  };
+  up(a);
+  // the covey goes up together: anything close on the ground follows it
+  if(typeof ANI === 'undefined' || !ANI.list) return;
+  for(const b of ANI.list){
+    if(b === a || b.kind !== 'bird' || b.gone || b.state === 'fly') continue;
+    if(Math.hypot(b.x-a.x, b.z-a.z) < 4.2) up(b);
   }
 }
 
@@ -4722,11 +4828,16 @@ function setupAnimals(){
     const s=_drySpot(Math.cos(ang)*r, 40+Math.sin(ang)*r*0.6, 0, 16, 40);
     if(s) spots.push(['deer', s[0], s[1]]);
   }
-  // ground birds: they burst up when he gets close
-  for(let i=0;i<14;i++){
-    const ang=Math.random()*Math.PI*2, r=12+Math.random()*55;
-    const s=_drySpot(Math.cos(ang)*r, 26+Math.sin(ang)*r*0.7, 0, 14, 30);
-    if(s) spots.push(['bird', s[0], s[1]]);
+  // ground birds: coveys of four. One bird going up is a speck; four going up
+  // at once with dust under them reads from across the field.
+  for(let c=0;c<4;c++){
+    const ang=Math.random()*Math.PI*2, r=13+Math.random()*38;
+    const s0=_drySpot(Math.cos(ang)*r, 26+Math.sin(ang)*r*0.7, 6, 26, 40);
+    if(!s0) continue;
+    for(let i=0;i<4;i++){
+      const s=_drySpot(s0[0], s0[1], 0.5, 2.6, 10);
+      if(s) spots.push(['bird', s[0], s[1]]);
+    }
   }
   spots.push(['bear', -110, 95]);
   for(const [k,x,z] of spots){
@@ -4977,10 +5088,7 @@ function updateAnimals(dt){
       if(a.state !== 'fly'){
         a.state = 'ground';                 // a bird that is not flying is on the ground
         a.t -= dt;
-        if(dP < 7 && !window.__freezeAnimals){
-          a.state = 'fly'; a.flyT = 0;
-          a.dir = Math.atan2(a.x-px, a.z-pz) + (Math.random()-0.5)*0.8;
-        }
+        if(dP < 9 && !window.__freezeAnimals) _birdBurst(a, px, pz);
       } else if(a.state === 'fly'){
         a.flyT += dt;
         _moveAnimal(a, Math.sin(a.dir), Math.cos(a.dir), 8.5, dt);
