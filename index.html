@@ -4408,7 +4408,7 @@ function makeHare(){
   }
 
   // ---- legs: hind pair long and folded (built to launch), front pair short and fine
-  const legs=[], knees=[], feet=[];
+  const legs=[], knees=[], feet=[], legInfo=[];
   const LEG=new THREE.CylinderGeometry(1,1,1,8,1);
   const mkLeg=(x,z,front)=>{
     const hip=new THREE.Group();
@@ -4429,6 +4429,8 @@ function makeHare(){
     knees.push(knee); feet.push(foot);
     hip.rotation.x = front ? 0.10 : 1.05;
     knee.rotation.x = front ? -0.12 : -1.30;
+    legInfo.push({hip, knee, l1:upLen, l2:loLen, bend:1, front, xOff:x,
+                  restHip:hip.rotation.x, restKnee:knee.rotation.x});
     return hip;
   };
   legs.push(mkLeg(-0.052,-0.150,true));
@@ -4437,7 +4439,7 @@ function makeHare(){
   legs.push(mkLeg( 0.072, 0.132,false));
 
   g.scale.setScalar(1.06);
-  return {group:g, head, ears, legs, knees, feet, body, height:0.50,
+  return {group:g, head, ears, legs, knees, feet, body, height:0.50, legInfo,
           furMat, mats:[furMat, innerMat, eyeMat, noseMat]};
 }
 
@@ -4492,7 +4494,7 @@ function makeDeer(){
   torsoG.rotateX(-Math.PI/2);
   torsoG.scale(0.86,1.02,1.0);
   torsoG.translate(0,0,0.53);
-  const body=new THREE.Group(); body.position.y=0.74; g.add(body);
+  const body=new THREE.Group(); body.position.y=0.60; g.add(body);
   put(body, _furColor(torsoG, TOP, BELLY, {bellyAt:0.14, blend:0.55}), furMat, 0,0,0);
   // pale rump patch, the thing that says "deer" from behind
   put(body, _furColor(SPH.clone(), CREAM, CREAM), furMat, 0,0.045,0.50, 0.135,0.150,0.115);
@@ -4550,7 +4552,7 @@ function makeDeer(){
   }
 
   // legs: long, with a hock on the hind pair and a hoof that meets the ground
-  const legs=[], knees=[], feet=[];
+  const legs=[], knees=[], feet=[], legInfo=[];
   const LEG=new THREE.CylinderGeometry(1,1,1,8,1);
   const mkLeg=(x,z,front)=>{
     const hip=new THREE.Group();
@@ -4567,6 +4569,8 @@ function makeDeer(){
     knees.push(knee); feet.push(hoof);
     hip.rotation.x = front ? 0.04 : -0.30;
     knee.rotation.x = front ? -0.06 : 0.34;
+    legInfo.push({hip, knee, l1:upLen, l2:loLen, bend: front?1:-1, front, xOff:x,
+                  restHip:hip.rotation.x, restKnee:knee.rotation.x});
     return hip;
   };
   legs.push(mkLeg(-0.145,-0.34,true));
@@ -4574,7 +4578,7 @@ function makeDeer(){
   legs.push(mkLeg(-0.160, 0.34,false));
   legs.push(mkLeg( 0.160, 0.34,false));
 
-  return {group:g, head, neck, ears:antlers, legs, knees, feet, body, height:1.45,
+  return {group:g, head, neck, ears:antlers, legs, knees, feet, body, height:1.45, legInfo,
           furMat, mats:[furMat, eyeMat, noseMat, hornMat]};
 }
 
@@ -4605,26 +4609,22 @@ function _deerAnim(a, dt){
     a.head.rotation.x += (want - a.head.rotation.x) * Math.min(1, dt*4);
     if(a.state !== 'alert') a.head.rotation.y = Math.sin(T*0.55 + (a.ph||0))*0.10;
   }
-  // legs: a walk is a four-beat, a run is a bound with the hind pair together
+  // legs: a walk is a four-beat lateral, a run is a gallop - and every foot is
+  // planted in the world while it is down, so nothing skates
   const run = a.state === 'flee', walk = a.state === 'walk';
   const ph = T*(run?9.5:(walk?3.4:1.0)) + (a.ph||0);
-  for(let i=0;i<a.legs.length;i++){
-    const front = i < 2, side = (i%2)?1:-1;
-    let hipX, kneeX;
-    if(run){
-      const p = ph + (front? Math.PI*0.55 : 0) + (side>0?0.12:0);
-      hipX = front ? -0.55 + Math.sin(p)*0.85 : 0.30 + Math.sin(p)*0.80;
-      kneeX = front ? -0.10 - Math.max(0,-Math.sin(p))*1.0 : 0.30 - Math.max(0,Math.sin(p))*1.0;
-    } else if(walk){
-      const p = ph + (front?0:Math.PI*0.5) + (side>0?Math.PI:0);
-      hipX = Math.sin(p)*0.32;
-      kneeX = 0.30 - Math.max(0, Math.sin(p+1.1))*0.55;
-    } else {
-      hipX = front ? 0.04 : -0.30;
-      kneeX = front ? -0.06 : 0.34;
+  const planted = (walk && _plantFeet(a, dt, 'walk', 1.15, 0.50)) ||
+                  (run  && _plantFeet(a, dt, 'gallop', 6.4, 0.62));
+  if(!planted){
+    for(let i=0;i<a.legs.length;i++){
+      const front = i < 2;
+      const hipX = front ? 0.04 : -0.30;
+      const kneeX = front ? -0.06 : 0.34;
+      a.legs[i].rotation.x += (hipX - a.legs[i].rotation.x) * Math.min(1, dt*10);
+      if(a.knees && a.knees[i]) a.knees[i].rotation.x += (kneeX - a.knees[i].rotation.x) * Math.min(1, dt*10);
     }
-    a.legs[i].rotation.x += (hipX - a.legs[i].rotation.x) * Math.min(1, dt*10);
-    if(a.knees && a.knees[i]) a.knees[i].rotation.x += (kneeX - a.knees[i].rotation.x) * Math.min(1, dt*10);
+    if(a.body) a.body.position.y = a.baseBodyY;
+    a.drop = 0;
   }
   if(a.body){
     a.body.rotation.x = run ? 0.06 + Math.sin(ph)*0.05 : (a.grazing && a.state==='idle' ? 0.02 : 0.0);
@@ -4767,6 +4767,18 @@ function spawnAnimal(kind, x, z, yaw){
   g.traverse(o=>{ if(o.isMesh && o.material && o.material.color){
     o.material = o.material.clone(); a.mats.push(o.material); } });
   a.ears = built.ears || [];
+  a.feet = built.feet || [];
+  a.knees = built.knees || [];
+  a.legInfo = built.legInfo || null;
+  a.baseBodyY = built.body ? built.body.position.y : 0;
+  if(built.legInfo && built.legInfo.length){
+    // the whole model carries a group scale, so leg lengths are in local units:
+    // carry the scale through or the IK solves against the wrong bone lengths
+    const sc = (built.group.scale && built.group.scale.x) || 1;
+    let span = 0, hipH = 0;
+    for(const L of built.legInfo){ span = Math.max(span, L.l1 + L.l2); hipH = Math.max(hipH, a.baseBodyY + L.hip.position.y); }
+    a.legScale = sc; a.legSpan = span*sc; a.legR = hipH*sc; a.drop = 0; a.plant = [null,null,null,null];
+  }
   a.neck = built.neck || null;
   a.wings = built.wings || [];
   a.state = (kind === 'bird') ? 'ground' : 'idle';
@@ -4899,6 +4911,83 @@ function animalTakeHit(a, point){
 }
 
 // the hare's own animation: posture by state, ears that move, a real gait when it bolts
+
+// ── feet that plant ───────────────────────────────────────────────────────
+// Footfall order and duty factors from anima docs/craft.md (MIT): walk is a
+// four-beat lateral, trot is diagonal pairs, the gallop runs LH RH LF RF, and a
+// hare bounds with the hind pair then the front pair. The ground-speed rule is
+// the doc's: a planted foot sweeps 2*R*sin(reach) under the body in the time it
+// is down (duty*T), so T follows from the speed instead of being set by hand.
+// Two-bone solve after twoBoneKnee in threejs-procedural-spider
+// src/core/dynamics.js (MIT), worked in each leg's own sagittal plane.
+const GAIT_OFF  = { walk:[0.25,0.75,0.00,0.50], trot:[0.00,0.50,0.50,0.00],
+                    gallop:[0.50,0.75,0.00,0.25], bound:[0.50,0.50,0.00,0.00] };
+const GAIT_DUTY = { walk:0.62, trot:0.42, gallop:0.27, bound:0.26 };
+const _pv1 = new THREE.Vector3(), _pv2 = new THREE.Vector3();
+const _pclamp = (v,a,b)=> v<a?a:(v>b?b:v);
+
+function _plantFeet(a, dt, gait, speed, reach){
+  const L = a.legInfo;
+  if(!L || !L.length) return false;
+  if(a.dead || a.alive === false) return true;      // the death pose owns the legs
+  if(!a.plant) a.plant = [null,null,null,null];
+  if(a.gaitName !== gait){ a.gaitName = gait; a.gaitT = 0; a.plant = [null,null,null,null]; }
+  a.gaitT = (a.gaitT || 0) + dt;
+  const duty = GAIT_DUTY[gait], offs = GAIT_OFF[gait];
+  // how far a foot can sweep and still be reached: set by the leg's own slack,
+  // so the stride is never longer than the limb can cover
+  const slack = Math.sqrt(Math.max(0.0009, Math.pow((a.legSpan||0.5)*0.97, 2) - Math.pow((a.legR||0.25)*0.985, 2)));
+  const halfStride = Math.max(0.03, Math.min(slack*0.85, (a.legR||0.25)*Math.sin(reach)));
+  const sweep = 2*halfStride;
+  const T = _pclamp(sweep / (duty * Math.max(0.2, speed)), 0.13, 1.05);
+  const phase = (a.gaitT / T) % 1;
+  const fx = -Math.sin(a.yaw), fz = -Math.cos(a.yaw);
+  const rx = Math.cos(a.yaw), rz = -Math.sin(a.yaw);
+  let drop = 0;
+  if(a.body) a.body.position.y = a.baseBodyY;        // measure from the undropped body
+  for(let i=0;i<L.length;i++){
+    const leg = L[i];
+    const lp = (phase + offs[i]) % 1;
+    const stance = lp < duty;
+    const landX = a.x + fx*halfStride, landZ = a.z + fz*halfStride;
+    let fxw, fzw, fy;
+    if(stance){
+      if(!a.plant[i]) a.plant[i] = {x:landX, z:landZ};
+      fxw = a.plant[i].x; fzw = a.plant[i].z;
+      fy = terrainHeight(fxw, fzw);
+    } else {
+      const u = (lp - duty) / (1 - duty), e = u*u*(3 - 2*u);
+      const prev = a.plant[i] || {x:landX, z:landZ};
+      fxw = prev.x + (landX - prev.x)*e;
+      fzw = prev.z + (landZ - prev.z)*e;
+      const lift = Math.sin(Math.PI*u) * (a.legSpan||0.5) * 0.26;
+      fy = Math.max(terrainHeight(fxw, fzw), terrainHeight(prev.x, prev.z)) + lift;
+    }
+    leg.hip.getWorldPosition(_pv1);
+    const dy = fy - _pv1.y;
+    const fwd = (fxw - _pv1.x)*fx + (fzw - _pv1.z)*fz;
+    const sc = a.legScale || 1;
+    const l1 = leg.l1*sc, l2 = leg.l2*sc;
+    const dmax = (l1 + l2) * 0.985;
+    let D = Math.hypot(dy, fwd);
+    if(D > dmax){ drop = Math.max(drop, D - dmax); D = dmax; }   // the body vaults, not the foot
+    D = Math.max(D, Math.abs(l1 - l2) + 0.02);
+    const A = Math.atan2(fwd, -dy);
+    const al = Math.acos(_pclamp((l1*l1 + D*D - l2*l2)/(2*l1*D), -1, 1));
+    const be = Math.acos(_pclamp((l1*l1 + l2*l2 - D*D)/(2*l1*l2), -1, 1));
+    leg.hip.rotation.x = A + leg.bend*al;
+    leg.knee.rotation.x = -leg.bend*(Math.PI - be);
+  }
+  // ride height: smoothed, because a body has mass and cannot turn a corner at
+  // every footfall
+  const cap = 0.30 * (a.legSpan || 0.5);
+  drop = Math.min(drop, cap);
+  a.drop += (drop - (a.drop||0)) * Math.min(1, dt*9);
+  a.drop = Math.min(a.drop, cap);
+  if(a.body) a.body.position.y = a.baseBodyY - a.drop;
+  return true;
+}
+
 function _hareAnim(a, dt){
   const T = ANI.t;
   if(a.ph === undefined) a.ph = Math.random()*6.28;
@@ -4931,27 +5020,23 @@ function _hareAnim(a, dt){
     const want = earBase + a.tw[i] + Math.sin(T*2.1 + a.ph + i)*0.03;
     a.ears[i].rotation.x += (want - a.ears[i].rotation.x) * Math.min(1, dt*11);
   }
-  // legs: a hare bounds with both hind legs together, front legs landing as a pair
+  // legs: a hare bounds - hind pair together, then the front pair - and every
+  // foot is planted in the world while it is down
   const run = a.state === 'flee';
-  const speed = run ? 15.5 : 1.6;
+  const speed = run ? 4.4 : 1.6;
   const ph = T*speed + a.ph;
-  for(let i=0;i<a.legs.length;i++){
-    const front = i < 2;
-    const side = (i%2) ? 1 : -1;
-    let hipX, kneeX;
-    if(run){
-      const p = ph + (front ? Math.PI : 0) + (side>0 ? 0.10 : 0);
-      hipX = Math.sin(p)*(front ? 0.85 : 0.55) + (front ? 0.10 : 1.05);
-      kneeX = front ? -0.12 - Math.max(0, -Math.sin(p))*0.9 : -1.30 + Math.sin(p)*0.50;
-    } else if(a.grazing){
-      hipX = front ? 0.14 : 1.05;
-      kneeX = front ? -0.14 : -1.30;
-    } else {
-      hipX = (front ? 0.10 : 1.05) + Math.sin(ph + i)*0.02;
-      kneeX = front ? -0.12 : -1.30;
+  if(run && _plantFeet(a, dt, 'bound', 4.4, 0.62)){
+    // planted: the body drop does the bounce
+  } else {
+    for(let i=0;i<a.legs.length;i++){
+      const front = i < 2;
+      const hipX = a.grazing ? (front ? 0.14 : 1.05) : (front ? 0.10 : 1.05);
+      const kneeX = a.grazing ? (front ? -0.14 : -1.30) : (front ? -0.12 : -1.30);
+      a.legs[i].rotation.x += (hipX - a.legs[i].rotation.x) * Math.min(1, dt*14);
+      if(a.knees && a.knees[i]) a.knees[i].rotation.x += (kneeX - a.knees[i].rotation.x) * Math.min(1, dt*14);
     }
-    a.legs[i].rotation.x += (hipX - a.legs[i].rotation.x) * Math.min(1, dt*14);
-    if(a.knees && a.knees[i]) a.knees[i].rotation.x += (kneeX - a.knees[i].rotation.x) * Math.min(1, dt*14);
+    if(a.body) a.body.position.y = a.baseBodyY;
+    a.drop = 0;
   }
   // body: breathing at rest, a bounding bounce at speed
   a.bobLift = run ? Math.abs(Math.sin(ph))*0.055 : Math.sin(T*1.5 + a.ph)*0.0035;
@@ -5053,7 +5138,7 @@ function updateAnimals(dt){
       } else if(a.state === 'flee'){
         if(a.burst > 0){
           a.burst -= dt;
-          _moveAnimal(a, Math.sin(a.dir), Math.cos(a.dir), 5.4, dt);
+          _moveAnimal(a, Math.sin(a.dir), Math.cos(a.dir), 4.4, dt);
           if(a.burst <= 0){ a.pause = 0.7 + Math.random()*0.9; a.dir += (Math.random()-0.5)*2.2; }
         } else {
           a.pause -= dt;
@@ -5631,6 +5716,707 @@ window.game = {
   sync();
   window.game = window.game || {};
   window.game.goFullscreen = goFull;
+})();
+
+
+/* ---------- sound: everything synthesised in code, no files ---------- */
+/* Own module. Reads game state, never changes another module. Guards every entry
+   point, so a failure here leaves the game running, silent. */
+(function(){
+  'use strict';
+  var AU;
+  try { AU = { on:false, ctx:null, n:0, err:null }; } catch(e){ return; }
+
+  // ---------- random: one small fast generator, reseeded per sound ----------
+  var _s = 22222;
+  function rnd(){ _s = (_s * 1664525 + 1013904223) & 0x7fffffff; return _s / 0x7fffffff; }
+  function rr(a,b){ return a + (b-a)*rnd(); }
+
+  // ---------- the graph: four buses into a master into a soft limiter ----------
+  var B = {};
+  function graph(c){
+    var lim = c.createDynamicsCompressor();
+    lim.threshold.value = -3.0; lim.knee.value = 2; lim.ratio.value = 20;
+    lim.attack.value = 0.002; lim.release.value = 0.10;
+    var clip = c.createWaveShaper();
+    var n = 2048, cur = new Float32Array(n);
+    for(var i=0;i<n;i++){ var x = i/(n-1)*2-1; cur[i] = Math.tanh(x*1.35)*0.92; }
+    clip.curve = cur; clip.oversample = '2x';
+    var master = c.createGain(); master.gain.value = 0.9;
+    master.connect(lim); lim.connect(clip); clip.connect(c.destination);
+    B.master = master;
+    var an = c.createAnalyser(); an.fftSize = 2048;
+    master.connect(an); B.meter = an;
+    B.weapon = c.createGain(); B.weapon.gain.value = 1.0;
+    B.foot   = c.createGain(); B.foot.gain.value = 0.85;
+    B.amb    = c.createGain(); B.amb.gain.value = 0.12;
+    B.animal = c.createGain(); B.animal.gain.value = 0.80;
+    [B.weapon,B.foot,B.amb,B.animal].forEach(function(g){ g.connect(master); });
+    // one small generated hall for the weapon and the far layer: a forest is not a dry room
+    var len = Math.floor(c.sampleRate * 1.1), ir = c.createBuffer(2, len, c.sampleRate);
+    for(var ch=0; ch<2; ch++){
+      var d = ir.getChannelData(ch);
+      for(var k=0;k<len;k++){
+        var t = k/len, v = (rnd()*2-1) * Math.pow(1-t, 3.2);
+        if(k < c.sampleRate*0.02) v *= 0.25;          // no hard front edge
+        d[k] = v * 0.5;
+      }
+      // a few early slaps off trunks
+      for(var e=0;e<6;e++){
+        var p = Math.floor(c.sampleRate * (0.05 + rnd()*0.5));
+        if(p < len) d[p] += (rnd()*2-1) * 0.5 * (1-e/7);
+      }
+    }
+    var conv = c.createConvolver(); conv.buffer = ir;
+    var send = c.createGain(); send.gain.value = 0.55;
+    B.verb = c.createGain(); B.verb.gain.value = 0.5;
+    send.connect(conv); conv.connect(B.verb); B.verb.connect(master);
+    B.send = send;
+    // noise sources, made once and reused with a random offset every time
+    B.noise = [c.createBuffer(2, c.sampleRate*2, c.sampleRate), c.createBuffer(2, c.sampleRate*3, c.sampleRate)];
+    for(var b=0;b<2;b++){
+      for(var ch2=0;ch2<2;ch2++){
+        var dd = B.noise[b].getChannelData(ch2), acc = 0;
+        for(var j=0;j<dd.length;j++){
+          var w = rnd()*2-1;
+          acc = acc*0.94 + w*0.06;                     // 1 = pink-ish, 0 = white
+          dd[j] = b ? acc*3.4 : w;
+        }
+      }
+    }
+  }
+
+  function noise(white){ return B.noise[white?0:1]; }
+  function src(white, when, dur){
+    var s = AU.ctx.createBufferSource(), buf = noise(white);
+    s.buffer = buf; s.loop = true;
+    s.playbackRate.value = rr(0.94, 1.06);
+    s.start(when, rnd()*Math.max(0.01, buf.duration-0.05));
+    s.stop(when + dur + 0.05);
+    return s;
+  }
+  function env(when, peak, a, d){
+    var g = AU.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.linearRampToValueAtTime(peak, when + a);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + a + d);
+    return g;
+  }
+  function filt(type, f, q){
+    var b = AU.ctx.createBiquadFilter();
+    b.type = type; b.frequency.value = f; if(q !== undefined) b.Q.value = q;
+    return b;
+  }
+  function pan(v){
+    if(!AU.ctx.createStereoPanner) return null;
+    var p = AU.ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, v)); return p;
+  }
+  function out(node, bus, wet){
+    if(wet && B.send){ var s = AU.ctx.createGain(); s.gain.value = wet; node.connect(s); s.connect(B.send); }
+    node.connect(bus);
+  }
+
+  // ---------- unlock: nothing sounds until the player touches the page ----------
+  var armed = false;
+  function unlock(){
+    if(AU.on) return;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return;
+    try {
+      if(!AU.ctx){ AU.ctx = new AC({ latencyHint:"interactive" }); graph(AU.ctx); }
+      AU.on = true;
+      nudge(0);
+    } catch(e){ AU.err = String(e && e.message || e); }
+  }
+  // browsers can leave a context suspended for a moment after the gesture; keep
+  // asking while the player is touching the page, then stop
+  function nudge(i){
+    if(!AU.ctx) return;
+    if(AU.ctx.state === 'suspended') AU.ctx.resume().catch(function(){});
+    if(i < 12 && AU.ctx.state !== 'running') setTimeout(function(){ nudge(i + 1); }, 180);
+  }
+  function gesture(){
+    unlock();
+    if(AU.on && AU.ctx && AU.ctx.state === 'running'){
+      window.removeEventListener('pointerdown', gesture, true);
+      window.removeEventListener('keydown', gesture, true);
+      window.removeEventListener('touchstart', gesture, true);
+    }
+  }
+  window.addEventListener('pointerdown', gesture, true);
+  window.addEventListener('keydown', gesture, true);
+  window.addEventListener('touchstart', gesture, true);
+  document.addEventListener('visibilitychange', function(){
+    if(!document.hidden && AU.on && AU.ctx && AU.ctx.state === 'suspended') AU.ctx.resume().catch(function(){});
+  });
+
+  // ---------- small mechanical pieces ----------
+  // a click: a noise band that rings for a few tens of milliseconds
+  function click(t, f, q, gain, dec, bus, wet, p){
+    var s = src(true, t, dec + 0.02), b = filt('bandpass', f, q), g = env(t, gain, 0.001, dec);
+    s.connect(b); b.connect(g);
+    if(p !== undefined && pan(p)){ var pn = pan(p); g.connect(pn); out(pn, bus || B.weapon, wet); }
+    else out(g, bus || B.weapon, wet);
+    AU.n++;
+  }
+  // a thunk: a body hitting a body - a short pitch drop plus a dull knock
+  function thunk(t, f0, f1, gain, dec, bus, wet, p){
+    var c = AU.ctx, o = c.createOscillator(), g = env(t, gain, 0.002, dec);
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dec);
+    o.start(t); o.stop(t + dec + 0.05);
+    o.connect(g);
+    var n = src(false, t, dec), lp = filt('lowpass', 900, 0.7), ng = env(t, gain * 0.5, 0.002, dec * 0.6);
+    n.connect(lp); lp.connect(ng);
+    var mix = c.createGain(); mix.gain.value = 1;
+    g.connect(mix); ng.connect(mix);
+    if(p !== undefined && pan(p)){ var pn = pan(p); mix.connect(pn); out(pn, bus || B.weapon, wet); }
+    else out(mix, bus || B.weapon, wet);
+    AU.n += 2;
+  }
+  // a piece of steel: two resonances and a short scrape
+  function steel(t, f, gain, dec, bus, p){
+    var c = AU.ctx;
+    [1, 2.63, 4.11].forEach(function(m, i){
+      var o = c.createOscillator(), g = env(t, gain / (1 + i * 1.6), 0.001, dec / (1 + i * 0.7));
+      o.type = i ? 'triangle' : 'sine';
+      o.frequency.value = f * m * rr(0.97, 1.03);
+      o.start(t); o.stop(t + dec + 0.05); o.connect(g);
+      var dest = g;
+      if(p !== undefined && pan(p)){ var pn = pan(p); g.connect(pn); dest = pn; }
+      out(dest, bus || B.weapon, 0.12);
+    });
+    click(t, rr(2600, 4200), 1.2, gain * 0.7, 0.03, bus, 0.1, p);
+    AU.n += 3;
+  }
+
+  // ---------- the rifle ----------
+  // A rifle in open forest is four things at once: a crack that is over before you
+  // hear it, a body thump, a tail that rolls away down the trees, and a slap back
+  // off the nearest trunk. Every part is randomised per shot.
+  AU.shots = 0;
+  function shot(at){
+    var c = AU.ctx, t = (at || c.currentTime) + 0.004;
+    var p = rr(0.90, 1.09);                    // per-shot pitch of the whole gun
+    var near = rr(-0.10, 0.10);
+    // 1. the crack
+    var cr = src(true, t, 0.10), hp = filt('highpass', 1500 * p, 0.8), cb = filt('bandpass', 3300 * p, 0.9);
+    var cg = env(t, 0.80, 0.0008, rr(0.030, 0.048));
+    cr.connect(hp); hp.connect(cb); cb.connect(cg);
+    var cpan = pan(near); if(cpan){ cg.connect(cpan); out(cpan, B.weapon, 0.25); } else out(cg, B.weapon, 0.25);
+    // 2. the body: pressure, not tone
+    var bd = src(false, t, 0.30), bl = filt('lowpass', rr(1500, 2100), 0.6), bg = env(t, 0.50, 0.0015, rr(0.09, 0.13));
+    bd.connect(bl); bl.connect(bg); out(bg, B.weapon, 0.15);
+    // 3. the chest thump under it
+    var o = c.createOscillator(), tg = env(t, 0.55, 0.003, rr(0.13, 0.19));
+    o.type = 'sine';
+    o.frequency.setValueAtTime(rr(105, 135) * p, t);
+    o.frequency.exponentialRampToValueAtTime(rr(44, 58), t + 0.16);
+    o.start(t); o.stop(t + 0.25); o.connect(tg); out(tg, B.weapon, 0.08);
+    // 4. the tail rolling out through the trees
+    var tl = rr(0.55, 0.95), tf = rr(520, 760);
+    var tn = src(false, t + 0.012, tl + 0.1), tf1 = filt('lowpass', tf, 0.7), tf2 = filt('peaking', tf * 1.8, 1.1);
+    tf2.gain.value = 4;
+    var tg2 = env(t + 0.012, 0.30, 0.02, tl);
+    tn.connect(tf1); tf1.connect(tf2); tf2.connect(tg2); out(tg2, B.weapon, 0.55);
+    // 5. the slap back off a trunk, once or twice, on the other side of the head
+    var d1 = rr(0.16, 0.30), sl = c.createGain();
+    var dn = src(false, t + d1, 0.22), db = filt('bandpass', rr(700, 1100), 1.4), dg = env(t + d1, 0.17, 0.004, rr(0.10, 0.17));
+    dn.connect(db); db.connect(dg);
+    var dp = pan(-near * 1.6 - rr(0.15, 0.45));
+    if(dp){ dg.connect(dp); dp.connect(sl); } else dg.connect(sl);
+    sl.connect(B.weapon); sl.connect(B.send);
+    if(rnd() < 0.75){
+      var d2 = d1 * rr(1.6, 2.1);
+      var dn2 = src(false, t + d2, 0.2), db2 = filt('bandpass', rr(500, 800), 1.6), dg2 = env(t + d2, 0.09, 0.006, rr(0.12, 0.2));
+      dn2.connect(db2); db2.connect(dg2);
+      var dp2 = pan(rr(0.3, 0.8));
+      if(dp2){ dg2.connect(dp2); dp2.connect(B.weapon); } else dg2.connect(B.weapon);
+      dg2.connect(B.send);
+    }
+    AU.shots++; AU.n += 8;
+  }
+
+  // ---------- the reload: magazine out, magazine in, bolt, a small click ----------
+  AU.reloads = 0;
+  function reload(at){
+    var c = AU.ctx, t0 = (at || c.currentTime) + 0.01;
+    var L = 1.8;
+    try { if(typeof WPN !== 'undefined' && WPN.reloadTime) L = WPN.reloadTime; } catch(e){}
+    var k = L / 1.8;
+    // magazine catch, then it drops into the hand
+    steel(t0 + 0.05 * k, rr(1500, 1750), 0.30, 0.06, B.weapon, -0.05);
+    thunk(t0 + 0.14 * k, 320, 170, 0.20, 0.09, B.weapon, 0.05, -0.05);
+    // the fresh magazine going home: a solid seat, then the catch again
+    click(t0 + 0.62 * k, rr(900, 1100), 2.0, 0.20, 0.05, B.weapon, 0.1, 0.02);
+    thunk(t0 + 0.66 * k, 420, 210, 0.34, 0.10, B.weapon, 0.12, 0.02);
+    steel(t0 + 0.70 * k, rr(1100, 1300), 0.16, 0.05, B.weapon, 0.02);
+    // bolt back, bolt forward: the two most recognisable sounds on a bolt gun
+    steel(t0 + 1.06 * k, rr(1250, 1450), 0.26, 0.09, B.weapon, 0.0);
+    click(t0 + 1.09 * k, rr(2200, 2700), 1.6, 0.16, 0.035, B.weapon, 0.15, 0.0);
+    steel(t0 + 1.34 * k, rr(1050, 1250), 0.30, 0.10, B.weapon, 0.0);
+    click(t0 + 1.36 * k, rr(1800, 2200), 1.8, 0.22, 0.04, B.weapon, 0.15, 0.0);
+    // the hand settling on the stock
+    click(t0 + 1.56 * k, rr(600, 800), 2.2, 0.10, 0.03, B.weapon, 0.05, 0.08);
+    AU.reloads++; AU.n += 10;
+  }
+
+
+  // ---------- footsteps ----------
+  // The sound the player hears most, so it is the one that has to carry the ground:
+  // grass is a swish with grit in it, dirt is dull and short, shallow water is a
+  // splash with a couple of bubbles under it. Every step is a new step.
+  AU.steps = 0;
+  var F = { lx:null, lz:null, t:0, acc:0, foot:0, spd:0, surf:'grass' };
+  function surfaceAt(x, z){
+    try {
+      if(typeof riverInfo === 'function'){
+        var ri = riverInfo(x, z);
+        if(ri && ri.d < ri.hw * 0.98) return 'water';
+      }
+      if(typeof terrainHeight === 'function' && terrainHeight(x, z) < -0.55) return 'water';
+      if(typeof regionAt === 'function'){
+        var w = regionAt(x, z), best = 'forest', bv = -1;
+        for(var k in w){ if(w[k] > bv){ bv = w[k]; best = k; } }
+        if(best === 'desert' || best === 'mountain' || best === 'caves') return 'dirt';
+      }
+    } catch(e){}
+    return 'grass';
+  }
+  function stepGrass(t, g, p){
+    var n = src(true, t, 0.14), bp = filt('bandpass', rr(1500, 3300), 0.8), e = env(t, g * 0.55, 0.003, rr(0.05, 0.095));
+    n.connect(bp); bp.connect(e); out(e, B.foot, 0.10);
+    var n2 = src(false, t, 0.16), lp = filt('lowpass', rr(380, 560), 0.7), e2 = env(t, g * 0.38, 0.004, rr(0.07, 0.11));
+    n2.connect(lp); lp.connect(e2); out(e2, B.foot, 0.06);
+    var pn = pan(p);
+    if(pn){ e.connect(pn); pn.connect(B.foot); }
+    if(rnd() < 0.45) click(t + rr(0.012, 0.03), rr(4200, 6500), 1.1, g * 0.10, 0.018, B.foot, 0.05, p);  // a dry leaf
+    if(rnd() < 0.30) click(t + rr(0.005, 0.02), rr(2400, 3400), 1.6, g * 0.09, 0.03, B.foot, 0.05, p);
+  }
+  function stepDirt(t, g, p){
+    var n = src(false, t, 0.12), bp = filt('bandpass', rr(480, 950), 1.0), e = env(t, g * 0.60, 0.003, rr(0.045, 0.075));
+    n.connect(bp); bp.connect(e);
+    var pn = pan(p); if(pn){ e.connect(pn); pn.connect(B.foot); } else e.connect(B.foot);
+    out(e, B.foot, 0.05);
+    var o = AU.ctx.createOscillator(), tg = env(t, g * 0.30, 0.003, 0.06);
+    o.type = 'sine'; o.frequency.setValueAtTime(rr(75, 95), t);
+    o.frequency.exponentialRampToValueAtTime(45, t + 0.06);
+    o.start(t); o.stop(t + 0.1); o.connect(tg); out(tg, B.foot, 0);
+    if(rnd() < 0.5) click(t + rr(0.004, 0.02), rr(2800, 4200), 1.4, g * 0.10, 0.02, B.foot, 0.04, p);  // grit
+  }
+  function stepWater(t, g, p){
+    var c = AU.ctx;
+    var n = src(false, t, 0.4), bp = filt('bandpass', rr(620, 820), 1.1), e = env(t, g * 0.62, 0.006, rr(0.17, 0.26));
+    bp.frequency.setValueAtTime(bp.frequency.value, t);
+    bp.frequency.exponentialRampToValueAtTime(rr(1900, 2800), t + 0.14);
+    n.connect(bp); bp.connect(e); out(e, B.foot, 0.12);
+    var pn = pan(p); if(pn){ e.connect(pn); pn.connect(B.foot); }
+    // bubbles: a couple of tiny rising blips under the splash
+    var nb = 1 + Math.floor(rnd() * 3);
+    for(var i = 0; i < nb; i++){
+      var bt = t + rr(0.02, 0.16), o = c.createOscillator(), bg = env(bt, g * rr(0.07, 0.13), 0.002, rr(0.03, 0.06));
+      o.type = 'sine'; o.frequency.setValueAtTime(rr(320, 520), bt);
+      o.frequency.exponentialRampToValueAtTime(rr(700, 1100), bt + 0.04);
+      o.start(bt); o.stop(bt + 0.09); o.connect(bg); out(bg, B.foot, 0.05);
+    }
+    var n2 = src(true, t, 0.2), hp = filt('highpass', 2600, 0.8), e2 = env(t, g * 0.16, 0.004, 0.08);
+    n2.connect(hp); hp.connect(e2); out(e2, B.foot, 0.08);
+  }
+  function footstep(surf, t, spd, p){
+    var g = 0.5 + Math.min(0.45, spd * 0.055) + rr(-0.06, 0.06);
+    if(surf === 'water') stepWater(t, g, p);
+    else if(surf === 'dirt') stepDirt(t, g, p);
+    else stepGrass(t, g, p);
+    AU.steps++;
+  }
+
+
+  // ---------- the world ambience ----------
+  // Wind in the trees is not a loop: two decorrelated noise beds, each dragged around
+  // by its own slow random walk of filter and level, so a gust arrives when it wants.
+  // Over the top: leaf rustle, a distant rumble, an occasional creak of a trunk.
+  var AMB = { wind:0.5, nextGust:0, nextLeaf:0, nextFar:0, nextCreak:0, on:false };
+  function ambStart(){
+    var c = AU.ctx, t = c.currentTime + 0.05;
+    AMB.on = true;
+    // bed 1: the low body of the wind, through the trunks
+    AMB.n1 = src(false, t, 3600); AMB.n1.loop = true;
+    AMB.f1 = filt('lowpass', 520, 0.7);
+    AMB.g1 = c.createGain(); AMB.g1.gain.value = 0.32;
+    AMB.n1.connect(AMB.f1); AMB.f1.connect(AMB.g1); AMB.g1.connect(B.amb);
+    // bed 2: the hiss of leaves high in the canopy
+    AMB.n2 = src(true, t + 0.7, 3600); AMB.n2.loop = true;
+    AMB.f2 = filt('bandpass', 2700, 0.55);
+    AMB.g2 = c.createGain(); AMB.g2.gain.value = 0.035;
+    AMB.n2.connect(AMB.f2); AMB.f2.connect(AMB.g2); AMB.g2.connect(B.amb);
+    // the far layer: below everything, the size of the place
+    AMB.n3 = src(false, t + 1.3, 3600); AMB.n3.loop = true;
+    AMB.f3 = filt('lowpass', 110, 0.5);
+    AMB.g3 = c.createGain(); AMB.g3.gain.value = 0.22;
+    AMB.n3.connect(AMB.f3); AMB.f3.connect(AMB.g3); AMB.g3.connect(B.amb);
+    AMB.nextGust = t + 0.5; AMB.nextLeaf = t + 1.0; AMB.nextFar = t + 2.0; AMB.nextCreak = t + 12;
+  }
+  // one slow random walk of the wind: level, colour and width all move together
+  function gust(now){
+    var c = AU.ctx, up = rr(0.8, 3.4), hold = rr(0.6, 3.2), down = rr(1.6, 5.5);
+    var peak = rr(0.22, 0.72), low = rr(0.10, 0.30);
+    var g = AMB.g1.gain, f = AMB.f1.frequency, g2 = AMB.g2.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(Math.max(0.02, g.value), now);
+    g.linearRampToValueAtTime(peak, now + up);
+    g.setValueAtTime(peak, now + up + hold);
+    g.linearRampToValueAtTime(low, now + up + hold + down);
+    f.cancelScheduledValues(now);
+    f.setValueAtTime(f.value, now);
+    f.linearRampToValueAtTime(rr(380, 900), now + up);
+    f.linearRampToValueAtTime(rr(320, 620), now + up + hold + down);
+    g2.cancelScheduledValues(now);
+    g2.setValueAtTime(g2.value, now);
+    g2.linearRampToValueAtTime(0.02 + peak * rr(0.12, 0.30), now + up * 0.7);
+    g2.linearRampToValueAtTime(0.015 + low * 0.10, now + up + hold + down);
+    AMB.wind = peak;
+    return now + up + hold + down;
+  }
+  function rustle(now, g){
+    var p = rr(-0.9, 0.9), dur = rr(0.10, 0.34);
+    var n = src(true, now, dur + 0.05), bp = filt('bandpass', rr(2600, 5200), rr(0.5, 1.4));
+    var e = env(now, g, rr(0.02, 0.06), dur);
+    n.connect(bp); bp.connect(e);
+    var pn = pan(p);
+    if(pn){ e.connect(pn); pn.connect(B.amb); } else e.connect(B.amb);
+  }
+  // a trunk working in the wind: a slow groaning resonance, far off, on one side
+  function creak(now){
+    var c = AU.ctx, dur = rr(0.9, 2.0), f0 = rr(48, 92), p = rr(-0.85, 0.85);
+    var o = c.createOscillator(), o2 = c.createOscillator(), bp = filt('bandpass', f0 * 2.2, 6);
+    var e = env(now, rr(0.05, 0.10), 0.25, dur);
+    o.type = 'sawtooth'; o2.type = 'triangle';
+    o.frequency.setValueAtTime(f0, now);
+    o.frequency.linearRampToValueAtTime(f0 * rr(0.88, 1.12), now + dur);
+    o2.frequency.setValueAtTime(f0 * 1.5, now);
+    o.start(now); o2.start(now); o.stop(now + dur + 0.4); o2.stop(now + dur + 0.4);
+    o.connect(bp); o2.connect(bp); bp.connect(e);
+    var pn = pan(p);
+    if(pn){ e.connect(pn); pn.connect(B.amb); } else e.connect(B.amb);
+    e.connect(B.send);
+  }
+  // scheduled from the poller, a couple of seconds ahead, so nothing lands on a frame
+  function ambTick(now){
+    if(!AMB.on) return;
+    if(now >= AMB.nextGust) AMB.nextGust = gust(now + 0.02) + rr(1.5, 6.5);
+    var rate = 0.6 + AMB.wind * 7.0;                    // leaves move with the wind
+    while(now >= AMB.nextLeaf){
+      rustle(AMB.nextLeaf, 0.012 + AMB.wind * rr(0.02, 0.07));
+      AMB.nextLeaf += rr(0.35, 1.0) / rate * 2.2;
+    }
+    if(now >= AMB.nextCreak){ creak(now + 0.05); AMB.nextCreak = now + rr(14, 40); }
+    if(now >= AMB.nextFar){
+      if(typeof birdCall === 'function' && rnd() < 0.7) birdCall(now + rr(0.05, 1.2), rr(0.4, 1.0), true);
+      AMB.nextFar = now + rr(9, 26);
+    }
+  }
+
+
+  // ---------- the animals ----------
+  // Nothing here asks the game to do anything: it watches each animal's state and
+  // speaks when the state changes, from the direction the animal is in.
+  AU.calls = 0;
+  var SEEN = (typeof WeakMap === 'function') ? new WeakMap() : null;
+  function where(a){
+    var cx = 0, cz = 0, yaw = 0;
+    try {
+      if(typeof camera !== 'undefined'){ cx = camera.position.x; cz = camera.position.z; }
+      else if(typeof player !== 'undefined'){ cx = player.x; cz = player.z; }
+      if(typeof player !== 'undefined') yaw = player.yaw;
+    } catch(e){}
+    var dx = a.x - cx, dz = a.z - cz, d = Math.max(0.4, Math.hypot(dx, dz));
+    var p = (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / d;   // right-hand of the camera
+    return { pan: Math.max(-0.95, Math.min(0.95, p * 0.9)), gain: 1 / (1 + d / 9), d: d };
+  }
+  // a hare leaving in a hurry: quick little paws, grass tearing
+  function hareBolt(t, p, g){
+    var n = 5 + Math.floor(rnd() * 5), when = t;
+    for(var i = 0; i < n; i++){
+      var k = 1 - i / n;
+      thunk(when, rr(150, 190), rr(70, 95), 0.32 * g * (0.4 + k * 0.8), 0.045, B.animal, 0.05, p);
+      click(when, rr(1600, 2600), 1.0, 0.10 * g * k, 0.03, B.animal, 0.05, p);
+      when += rr(0.052, 0.085) * (1 + i * 0.06);
+    }
+    var nz = src(true, t, 0.5), bp = filt('bandpass', 2400, 0.7), e = env(t, 0.16 * g, 0.03, 0.34);
+    nz.connect(bp); bp.connect(e);
+    var pn = pan(p); if(pn){ e.connect(pn); pn.connect(B.animal); } else e.connect(B.animal);
+    AU.calls++;
+  }
+  // a deer going: hooves on soft ground, then it is gone
+  function deerRun(t, p, g){
+    var n = 5 + Math.floor(rnd() * 5), when = t;
+    for(var i = 0; i < n; i++){
+      var k = 1 - i / n;
+      thunk(when, rr(120, 155), rr(62, 80), 0.42 * g * (0.45 + k * 0.75), 0.06, B.animal, 0.12, p);
+      click(when + 0.005, rr(700, 1200), 1.2, 0.07 * g * k, 0.04, B.animal, 0.1, p);
+      when += rr(0.135, 0.175);
+    }
+    AU.calls++;
+  }
+  // its alarm: a snort through the nose, then a hard bark
+  function deerAlarm(t, p, g){
+    var nz = src(true, t, 0.3), bp = filt('bandpass', 480, 1.6), e = env(t, 0.55 * g, 0.012, 0.18);
+    nz.connect(bp); bp.connect(e);
+    var pn = pan(p); if(pn){ e.connect(pn); pn.connect(B.animal); } else e.connect(B.animal);
+    out(e, B.animal, 0.3);
+    var c = AU.ctx, o = c.createOscillator(), lp = filt('lowpass', 900, 1.0), g2 = env(t + 0.20, 0.42 * g, 0.006, 0.11);
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(rr(210, 260), t + 0.20);
+    o.frequency.exponentialRampToValueAtTime(rr(120, 150), t + 0.32);
+    o.start(t + 0.20); o.stop(t + 0.38); o.connect(lp); lp.connect(g2);
+    var pn2 = pan(p); if(pn2){ g2.connect(pn2); pn2.connect(B.animal); } else g2.connect(B.animal);
+    out(g2, B.animal, 0.35);
+    AU.calls++;
+  }
+  // wings: each beat is a push of air with feathers in it
+  function wings(t, p, g){
+    var n = 5 + Math.floor(rnd() * 6), when = t;
+    for(var i = 0; i < n; i++){
+      var k = 1 - i / (n + 2);
+      var nz = src(true, when, 0.12), lp = filt('lowpass', rr(700, 1100), 0.8), e = env(when, 0.34 * g * k, 0.006, rr(0.05, 0.08));
+      nz.connect(lp); lp.connect(e);
+      var bp = filt('bandpass', rr(1500, 2600), 0.8), e2 = env(when, 0.10 * g * k, 0.008, 0.09);
+      nz.connect(bp); bp.connect(e2);
+      var pn = pan(p);
+      if(pn){ e.connect(pn); e2.connect(pn); pn.connect(B.animal); } else { e.connect(B.animal); e2.connect(B.animal); }
+      when += rr(0.075, 0.125);
+    }
+    AU.calls++;
+  }
+  // four calls, chosen at random, so a bird never repeats itself
+  function birdCall(t, g, far){
+    var c = AU.ctx, kind = Math.floor(rnd() * 4), p = rr(-0.85, 0.85), lp = null;
+    var bus = far ? B.amb : B.animal;
+    g = g * (far ? 0.05 : 0.16);
+    function send(node){
+      var pn = pan(p);
+      if(lp){ node.connect(lp); node = lp; }
+      if(pn){ node.connect(pn); pn.connect(bus); } else node.connect(bus);
+    }
+    if(far){ lp = filt('lowpass', 1800, 0.7); }
+    if(kind === 0){                                   // a fast chirp up
+      var o = c.createOscillator(), e = env(t, g, 0.004, 0.07);
+      o.type = 'sine';
+      o.frequency.setValueAtTime(rr(2400, 2900), t);
+      o.frequency.exponentialRampToValueAtTime(rr(3900, 4600), t + 0.06);
+      o.start(t); o.stop(t + 0.12); o.connect(e); send(e);
+    } else if(kind === 1){                            // two clean whistles
+      for(var i = 0; i < 2; i++){
+        var t2 = t + i * rr(0.13, 0.2), o2 = c.createOscillator(), e2 = env(t2, g, 0.01, 0.1);
+        o2.type = 'sine'; o2.frequency.setValueAtTime(rr(1700, 2100), t2);
+        o2.frequency.linearRampToValueAtTime(rr(2000, 2400), t2 + 0.09);
+        o2.start(t2); o2.stop(t2 + 0.16); o2.connect(e2); send(e2);
+      }
+    } else if(kind === 2){                            // a trill
+      var o3 = c.createOscillator(), trem = c.createOscillator(), tg = c.createGain();
+      var e3 = env(t, g, 0.02, 0.28);
+      o3.type = 'sine'; o3.frequency.value = rr(2200, 2700);
+      trem.type = 'sine'; trem.frequency.value = rr(11, 17);
+      tg.gain.value = g * 0.5; trem.connect(tg); tg.connect(e3.gain);
+      o3.start(t); trem.start(t); o3.stop(t + 0.34); trem.stop(t + 0.34);
+      o3.connect(e3); send(e3);
+    } else {                                          // a descending note, twice
+      for(var j = 0; j < 2; j++){
+        var t3 = t + j * 0.22, o4 = c.createOscillator(), e4 = env(t3, g * 0.9, 0.01, 0.16);
+        o4.type = 'triangle'; o4.frequency.setValueAtTime(rr(1500, 1800), t3);
+        o4.frequency.exponentialRampToValueAtTime(rr(900, 1100), t3 + 0.14);
+        o4.start(t3); o4.stop(t3 + 0.22); o4.connect(e4); send(e4);
+      }
+    }
+    AU.calls++;
+  }
+  // a heavy animal breathing out before it comes at you
+  function bearHuff(t, p, g){
+    var c = AU.ctx, nz = src(true, t, 0.6), bp = filt('bandpass', 300, 1.2), e = env(t, 0.5 * g, 0.05, 0.4);
+    nz.connect(bp); bp.connect(e);
+    var o = c.createOscillator(), lp = filt('lowpass', 260, 1.4), e2 = env(t, 0.3 * g, 0.08, 0.45);
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(rr(58, 76), t);
+    o.frequency.linearRampToValueAtTime(rr(44, 58), t + 0.45);
+    o.start(t); o.stop(t + 0.6); o.connect(lp); lp.connect(e2);
+    var pn = pan(p);
+    if(pn){ e.connect(pn); e2.connect(pn); pn.connect(B.animal); } else { e.connect(B.animal); e2.connect(B.animal); }
+    out(e, B.animal, 0.3);
+    AU.calls++;
+  }
+  // the animal taking the bullet, and the body going down
+  function fleshHit(t, p, g){
+    thunk(t, 220, 70, 0.5 * g, 0.08, B.animal, 0.15, p);
+    var nz = src(false, t, 0.2), lp = filt('lowpass', 500, 1.2), e = env(t, 0.3 * g, 0.004, 0.09);
+    nz.connect(lp); lp.connect(e);
+    var pn = pan(p); if(pn){ e.connect(pn); pn.connect(B.animal); } else e.connect(B.animal);
+    AU.calls++;
+  }
+  function bodyFall(t, p, g){
+    thunk(t + 0.12, 95, 42, 0.5 * g, 0.22, B.animal, 0.2, p);
+    var nz = src(true, t + 0.1, 0.3), lp = filt('lowpass', 1400, 0.7), e = env(t + 0.1, 0.14 * g, 0.01, 0.2);
+    nz.connect(lp); lp.connect(e);
+    var pn = pan(p); if(pn){ e.connect(pn); pn.connect(B.animal); } else e.connect(B.animal);
+    AU.calls++;
+  }
+  function animalTick(now){
+    var list = null;
+    try { if(typeof ANI !== 'undefined' && ANI.list) list = ANI.list; } catch(e){}
+    if(!list || !SEEN) return;
+    for(var i = 0; i < list.length; i++){
+      var a = list[i]; if(!a) continue;
+      var r = SEEN.get(a);
+      if(!r){ SEEN.set(a, { st:a.state, hp:a.hp, alive:a.alive, next:0 }); continue; }
+      var w = where(a), g = w.gain;
+      if(w.d > 90){ r.st = a.state; r.alive = a.alive; r.hp = a.hp; continue; }
+      if(a.hp < r.hp) fleshHit(now + 0.01, w.pan, g);
+      if(r.alive && !a.alive){ bodyFall(now + 0.01, w.pan, g); }
+      else if(a.state !== r.st && a.alive){
+        if(a.kind === 'rabbit' && a.state === 'flee') hareBolt(now + 0.01, w.pan, g);
+        else if(a.kind === 'deer' && a.state === 'flee'){ deerAlarm(now + 0.01, w.pan, g); deerRun(now + 0.24, w.pan, g); }
+        else if(a.kind === 'bird' && a.state === 'fly'){ wings(now + 0.01, w.pan, g); if(rnd() < 0.6) birdCall(now + rr(0.3, 0.9), g, false); }
+        else if(a.kind === 'bear' && a.state === 'chase'){ bearHuff(now + 0.01, w.pan, g); }
+      }
+      // a running animal keeps putting feet down: keep the ground alive under it
+      if(a.alive && (a.state === 'flee' || a.state === 'chase') && now >= (r.next || 0)){
+        var iv = a.kind === 'bear' ? 0.26 : (a.kind === 'deer' ? 0.16 : 0.11);
+        if(a.kind === 'bear') thunk(now, rr(90, 120), 52, 0.30 * g, 0.09, B.animal, 0.12, w.pan);
+        else if(a.kind === 'deer') thunk(now, rr(120, 150), 64, 0.20 * g, 0.06, B.animal, 0.1, w.pan);
+        else thunk(now, rr(150, 185), 80, 0.13 * g, 0.045, B.animal, 0.05, w.pan);
+        r.next = now + iv * rr(0.9, 1.15);
+      }
+      r.st = a.state; r.hp = a.hp; r.alive = a.alive;
+    }
+  }
+
+  // ---------- the poller: it reads the game, it never writes to it ----------
+  var last = { shots:0, reloadT:0 };
+  function step(){
+    var w = null;
+    try { if(typeof WPN !== 'undefined') w = WPN; } catch(e){}
+    if(!w && window.game && window.game.weapons) w = window.game.weapons;
+    if(w){
+      var t = AU.ctx.currentTime;
+      if(w.shots > last.shots) shot(t + 0.01);
+      if(w.reloadT > 0 && last.reloadT <= 0) reload(t + 0.01);
+      last.shots = w.shots; last.reloadT = w.reloadT;
+    }
+    var pl = null;
+    try { if(typeof player !== 'undefined') pl = player; } catch(e){}
+    if(!pl) return;
+    var now = AU.ctx.currentTime;
+    ambTick(now);
+    animalTick(now);
+    var dt = (F.t ? Math.max(0.001, Math.min(0.2, now - F.t)) : 0.016);
+    F.t = now;
+    if(F.lx === null){ F.lx = pl.x; F.lz = pl.z; return; }
+    var dx = pl.x - F.lx, dz = pl.z - F.lz;
+    F.lx = pl.x; F.lz = pl.z;
+    var d = Math.hypot(dx, dz);
+    if(d > 4) return;                                  // a teleport is not a step
+    F.spd = F.spd * 0.55 + (d / dt) * 0.45;
+    F.surf = surfaceAt(pl.x, pl.z);
+    if(pl.onGround === false) return;
+    F.acc += d;
+    var stride = F.spd > 4.6 ? 1.42 : 0.90;
+    if(F.acc >= stride && F.spd > 0.5){
+      F.acc = 0; F.foot = F.foot ? 0 : 1;
+      footstep(F.surf, now + 0.005, F.spd, (F.foot ? 0.14 : -0.14) + rr(-0.05, 0.05));
+    }
+    if(F.acc > stride) F.acc = 0;
+  }
+  function frame(){
+    try {
+      if(AU.on && AU.ctx && AU.ctx.state === 'running'){
+        if(!AU.live){ AU.live = true; try { ambStart(); } catch(e){ AU.err = String(e && e.message || e); } }
+        step();
+      }
+    }
+    catch(e){ AU.err = String((e && e.message) || e); AU.errStack = String(e && e.stack || '').split('\n').slice(0,4).join(' | '); }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // ---------- test hook ----------
+  AU.state = function(){
+    return { module:'09-audio', on:!!AU.on, ctx:AU.ctx?AU.ctx.state:'none',
+             sampleRate:AU.ctx?AU.ctx.sampleRate:0, voices:AU.n, err:AU.err,
+             buses:Object.keys(B) };
+  };
+  // ---------- offline render: the same code, into a WAV, so it can be listened to ----------
+  var OFF = { 'shot-1':['shot',1.6,11], 'shot-2':['shot',1.6,29], 'shot-3':['shot',1.6,47],
+    'reload':['reload',2.2,7], 'step-grass-1':['step',0.6,3], 'step-grass-2':['step',0.6,13],
+    'step-dirt-1':['step',0.6,23], 'step-water-1':['step',0.8,31],
+    'ambience-30s':['amb',30,5], 'shot-in-ambience-8s':['mix',8,17],
+    'hare-bolt':['hare',1.4,9], 'deer-alarm':['deer',1.4,19], 'deer-run':['deerrun',1.8,27],
+    'birds-wings':['wings',1.6,37], 'birdsong':['song',3,41], 'bear-huff':['bear',1.2,53],
+    'flesh-hit':['hit',0.8,61], 'body-fall':['fall',1.0,67] };
+  function encodeWav(buf){
+    var ch = buf.numberOfChannels, len = buf.length, n = len * ch * 2, ab = new ArrayBuffer(44 + n);
+    var v = new DataView(ab), s = [0,0];
+    function str(o, t){ for(var i=0;i<t.length;i++) v.setUint8(o+i, t.charCodeAt(i)); }
+    str(0,'RIFF'); v.setUint32(4, 36+n, true); str(8,'WAVEfmt '); v.setUint32(16,16,true);
+    v.setUint16(20,1,true); v.setUint16(22,ch,true); v.setUint32(24,buf.sampleRate,true);
+    v.setUint32(28,buf.sampleRate*ch*2,true); v.setUint16(32,ch*2,true); v.setUint16(34,16,true);
+    str(36,'data'); v.setUint32(40,n,true);
+    var data = [], i, j;
+    for(i=0;i<ch;i++) data.push(buf.getChannelData(i));
+    var o = 44;
+    for(i=0;i<len;i++) for(j=0;j<ch;j++){
+      var x = Math.max(-1, Math.min(1, data[j][i]));
+      v.setInt16(o, x < 0 ? x * 32768 : x * 32767, true); o += 2;
+    }
+    var u8 = new Uint8Array(ab), bin = '';
+    for(i=0;i<u8.length;i+=0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i+0x8000));
+    return btoa(bin);
+  }
+  AU.render = function(name){
+    var spec = OFF[name], AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if(!spec || !AC) return null;
+    var kind = spec[0], dur = spec[1], seed = spec[2];
+    var off = new AC(2, Math.ceil(44100 * dur), 44100);
+    var oldCtx = AU.ctx, oldB = B, oldN = AU.n, oldAmb = AMB.on;
+    AU.ctx = off; B = {}; _s = seed * 7919 + 13;
+    try {
+      graph(off);
+      if(kind === 'shot') shot(0.05);
+      else if(kind === 'reload') reload(0.05);
+      else if(kind === 'step') footstep(name.indexOf('water') > 0 ? 'water' : (name.indexOf('dirt') > 0 ? 'dirt' : 'grass'), 0.02, 3.2, 0.1);
+      else if(kind === 'amb'){ ambStart(); for(var t = 0; t < dur - 0.5; t += 0.2) ambTick(t); }
+      else if(kind === 'mix'){ ambStart(); for(var t2 = 0; t2 < 2.2; t2 += 0.2) ambTick(t2); shot(1.2); for(var t3 = 2.4; t3 < dur - 0.5; t3 += 0.2) ambTick(t3); }
+      else if(kind === 'hare') hareBolt(0.05, 0, 1);
+      else if(kind === 'deer') deerAlarm(0.05, 0, 1);
+      else if(kind === 'deerrun') deerRun(0.05, 0, 1);
+      else if(kind === 'wings') wings(0.05, 0, 1);
+      else if(kind === 'song'){ for(var i2 = 0; i2 < 5; i2++) birdCall(0.1 + i2 * 0.55, 1, false); }
+      else if(kind === 'bear') bearHuff(0.05, 0, 1);
+      else if(kind === 'hit') fleshHit(0.05, 0, 1);
+      else if(kind === 'fall') bodyFall(0.05, 0, 1);
+    } catch(e){ AU.err = 'render ' + name + ': ' + (e && e.message || e); }
+    AU.ctx = oldCtx; B = oldB; AMB.on = oldAmb; AU.n = oldN;
+    return off.startRendering().then(function(b){ return { name:name, wav:encodeWav(b) }; });
+  };
+  AU.rr = rr;
+  AU.animals = function(){
+    var out = [];
+    try { if(typeof ANI !== 'undefined' && ANI.list) for(var i=0;i<ANI.list.length;i++){
+      var a = ANI.list[i]; out.push({ kind:a.kind, state:a.state, alive:!!a.alive, x:+a.x.toFixed(1), z:+a.z.toFixed(1) });
+    } } catch(e){}
+    return out;
+  };
+  AU.debugGraph = function(an, name){ try { (name && B[name] ? B[name] : B.master).connect(an); } catch(e){} };
+  AU.buses = B;
+  AU.amb = AMB;
+  AU.level = function(){
+    if(!B.meter) return { rms:0, peak:0 };
+    var b = new Float32Array(B.meter.fftSize); B.meter.getFloatTimeDomainData(b);
+    var s = 0, pk = 0;
+    for(var i=0;i<b.length;i++){ s += b[i]*b[i]; var v = b[i] < 0 ? -b[i] : b[i]; if(v > pk) pk = v; }
+    return { rms:+Math.sqrt(s/b.length).toFixed(4), peak:+pk.toFixed(4), amb:AMB.on };
+  };
+  AU.debug = function(){ return { spd:+F.spd.toFixed(2), surf:F.surf, acc:+F.acc.toFixed(2), steps:AU.steps, shots:AU.shots, reloads:AU.reloads, calls:AU.calls }; };
+  window.game = window.game || {};
+  window.game.audio = AU;
 })();
 </script>
 </body>
