@@ -148,7 +148,7 @@
   <button id="creditClose">Close</button>
 </div></div>
 <div id="load">
-  <div class="lt">Loading</div>
+  <div class="lt" id="loadTitle">Forest</div>
   <div class="ls" id="loadWhat">starting</div>
   <div class="lbar"><i id="loadBar"></i></div>
   <div class="lpct" id="loadPct">0%</div>
@@ -162,6 +162,7 @@
    wrong capital is a 404 that would otherwise fail silently. A failed file is named on
    the loading screen instead. */
 (function(){
+  var tt=document.getElementById('loadTitle'); if(tt) tt.textContent=document.title;
   var bar=document.getElementById('loadBar'), pctEl=document.getElementById('loadPct'),
       what=document.getElementById('loadWhat'), errEl=document.getElementById('loadErr');
   var total=0, done=0;

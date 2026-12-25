@@ -1806,13 +1806,13 @@ function buildCave(){
   const baseHi=new THREE.IcosahedronGeometry(1,1);   // big stones get real facets, not four flat planes
   const rock=(x,y,z,sx,sy,sz,color,jit)=>{
     m4.compose(tr.set(x,y,z), q.setFromEuler(e.set(rand(0,3),rand(0,3),rand(0,3))), sc.set(sx,sy,sz));
-    parts.push({geo:base, matrix:m4.clone(), color, jitter:jit});
+    parts.push({geo:(sx*sy*sz > 2.2 ? baseHi : base), matrix:m4.clone(), color, jitter:jit});
   };
   // these sit under a sun plus a strong hemisphere fill, so the base colour has to be
   // much darker than the stone it should read as: at 0x3b382f and up it came out chalk
   const rockCols=[0x3b382f,0x443f35,0x4b463a,0x332f28];
   const mossy=[0x35402c,0x3d4530];
-  const rings=7;
+  const rings=9;
   for(let i=0;i<rings;i++){
     const elev=((i+0.55)/rings)*Math.PI*0.5;
     const rBase=R*Math.cos(elev)*1.16;
@@ -1847,7 +1847,28 @@ function buildCave(){
     const s=rand(0.45,1.25);
     rock(Math.cos(a)*r, s*0.30, Math.sin(a)*r, s*1.25, s*0.9, s*1.25, 0x47423a, 0.22);
   }
-  group.add(new THREE.Mesh(mergeParts(parts), new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true})));
+  let caveRockMat;
+  if(typeof ROCK_MAT !== 'undefined' && ROCK_MAT){
+    caveRockMat = ROCK_MAT.clone();
+    caveRockMat.vertexColors = true;
+    caveRockMat.flatShading = false;
+    caveRockMat.side = THREE.FrontSide;
+    // the cliff stone is pale and warm; the cave has to sit in the same family but darker,
+    // or it reads as a pile of bread rolls on a green hill
+    caveRockMat.color = new THREE.Color(0x5f6064);
+  } else {
+    caveRockMat = new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true});
+  }
+  const shellMesh = new THREE.Mesh(mergeParts(parts), caveRockMat);
+  shellMesh.castShadow = true; shellMesh.receiveShadow = true;
+  group.add(shellMesh);
+  {
+    const capG = new THREE.CircleGeometry(3.1, 20);
+    const cap = new THREE.Mesh(capG, new THREE.MeshBasicMaterial({color:0x04050a}));
+    cap.position.set(dcx*10.2, 2.10, dcz*10.2);
+    cap.rotation.y = Math.atan2(dcx, dcz);
+    group.add(cap);
+  }
 
   return group;
 }
@@ -2573,9 +2594,12 @@ function buildChunkProps(cx, cz, dist, px, pz){
   const rockN = Math.round(7*(0.6+0.8*fbm(x0*0.01+3,z0*0.01+9,2)));
   for(let i=0;i<rockN;i++){
     const x = x0 + rnd()*CH, z = z0 + rnd()*CH;
-    if(terrainHeight(x,z) < SEA_Y+0.6) continue;
+    // a stone whose base is under the water plane reads as a bug, not as scenery: keep the
+    // whole body above the waterline, not just its centre
     const h = terrainHeight(x,z);
-    const s = 0.35+rnd()*1.25;
+    const s0 = 0.35+rnd()*1.25;
+    if(h < SEA_Y + 0.6 + s0*0.75) continue;
+    const s = s0;
     // forest stone, not chalk: dark warm grey with a green cast, and a wide value
     // spread so a field of rocks is not one flat tone
     const g = 0.26+rnd()*0.18;
@@ -3333,7 +3357,7 @@ const GRASS_CARD_MAT = (()=>{
        {
          vec4 _mv = modelViewMatrix * vec4(_tph, 1.0);
          float _cd = length(_mv.xyz);
-         transformed *= smoothstep(1.15, 2.75, _cd);
+         transformed *= smoothstep(0.35, 1.55, _cd);
        }
        float _tip = clamp(transformed.y + 0.5, 0.0, 1.0);
        _tip *= _tip;                                   // tips move, roots stay planted
@@ -6351,6 +6375,10 @@ function setupCredits(){
       p.innerHTML = key.toUpperCase() + ' - This work is based on &quot;' + title + '&quot; (' + url + ') by ' + by + ' (' + byUrl + ') licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)';
       list.appendChild(p);
     }
+    const nm = document.createElement('p');
+    nm.id = 'creditName';
+    nm.textContent = document.title;
+    list.insertBefore(nm, list.firstChild);
     const p = document.createElement('p');
     p.innerHTML = 'Engine: three.js r144, MIT. Trees, rocks, deadwood and ground decals: CC0.';
     list.appendChild(p);
@@ -7879,6 +7907,8 @@ function placeRealRocks(){
     ['rock_face_01', -30, -14, 3.4]
   ];
   for(const [key, dx, dz, hgt] of spots){
+    // never drop a boulder into the sea: it reads as a broken water plane
+    if(terrainHeight(player.x + dx, player.z + dz) < SEA_Y + 1.0) continue;
     try{
       const res = spawnAsset(key, player.x + dx, 0, player.z + dz, (dx*0.7 + dz) % 6.283, { seat: true });
       const g = res && res.obj;
