@@ -589,6 +589,17 @@ function fbmS(x,y,oct){ return fbm(x,y,oct)*2-1; }  // -1..1
 const WORLD = 1560;           // world spans -780..780 on x and z (~50x the old 220 area)
 const CHUNKED = true;         // chunk-streamed world (see 02b-chunks.js)
 const HALF = WORLD/2;
+// Deterministic scatter. Math.random() made the beast count 14-18 between loads,
+// which is a range nobody can test against and nobody can report honestly. One
+// seeded stream, drawn in a fixed order, gives the same world every boot.
+let _srng = 0x9e3779b9;
+function srnd(){
+  _srng = (_srng + 0x6D2B79F5) | 0;
+  let t = _srng;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
 const SEA_Y = -1.2;           // sea level: everything below this is water
 // a low, warm sun: one offset used by the light, the leaf backlight and the sky glow,
 // so they can never drift apart
@@ -1616,7 +1627,9 @@ function caveShellGeometry(rx,ry,rz,rings,segs,scale,amp){
     const dx=c[0]-doorPt[0], dy=c[1]-doorPt[1], dz=c[2]-doorPt[2];
     return (dx*dx+dy*dy+dz*dz) < 2.55*2.55;
   };
-  const cA=new THREE.Color(0x585a5c), cB=new THREE.Color(0x7d7f7c), cMoss=new THREE.Color(0x47543a);
+  // the pale grey here was what read as a pipe flange round the mouth: the shell has to
+  // sit in the same family as the boulders he sees it through
+  const cA=new THREE.Color(0x3a3c36), cB=new THREE.Color(0x56584f), cMoss=new THREE.Color(0x38442f);
   const push=(a,b,c)=>{
     pos.push(a[0],a[1],a[2], b[0],b[1],b[2], c[0],c[1],c[2]);
     const yy=(a[1]+b[1]+c[1])/3, xx=(a[0]+b[0]+c[0])/3, zz=(a[2]+b[2]+c[2])/3;
@@ -1880,6 +1893,25 @@ function buildCave(){
     rock(dcx*R*1.00 + px*8.0*sgn, 1.0, dcz*R*1.00 + pz*8.0*sgn, 2.4, 1.9, 2.4, 0x3b382f, 0.20);
   }
   rock(dcx*R*0.76, 7.9, dcz*R*0.76, 4.0, 1.7, 3.0, 0x4f4a3e, 0.16);
+  // a ragged ring of stones round the mouth. The shell's own door hole has a clean edge,
+  // and a clean edge at an entrance reads as a pipe flange: these break it up, uneven in
+  // size, angle and colour, so no ring survives.
+  {
+    const doorX=dcx*R*0.99, doorZ=dcz*R*0.99, doorY=2.3;
+    const perpX=-dcz, perpZ=dcx, N=15;
+    for(let k=0;k<N;k++){
+      const ph=(k/N)*Math.PI*2 + (srnd()-0.5)*0.30;
+      // they frame the hole, they do not fill it: the opening is 2.55 across, so the
+      // stone centres sit outside that radius and the stones stay under about a metre
+      const rr=3.95 + (srnd()-0.5)*1.1;
+      const s2=0.45 + srnd()*0.60;
+      const px2=doorX + perpX*Math.cos(ph)*rr;
+      const pz2=doorZ + perpZ*Math.cos(ph)*rr;
+      const py2=Math.max(0.5, doorY + Math.sin(ph)*rr*0.94);
+      const col2=(k%3===0)? mossy[k%2] : rockCols[(k*5)%4];
+      rock(px2, py2, pz2, s2*(0.9+srnd()*0.5), s2*(0.8+srnd()*0.4), s2*(0.9+srnd()*0.5), col2, 0.26);
+    }
+  }
   rock(0, H*0.98, 0, 3.0, 1.6, 3.0, 0x453f36, 0.18);
   // talus at the foot
   for(let i=0;i<70;i++){
@@ -5532,9 +5564,9 @@ function setupSkyBirds(){
     const L=new THREE.Mesh(wingGeo, mat), R=new THREE.Mesh(wingGeo, mat);
     R.scale.x=-1;
     b.add(L); b.add(R);
-    const s=0.7+Math.random()*0.7;
+    const s=0.7+srnd()*0.7;
     b.scale.setScalar(s);
-    b.userData={L,R,ph:Math.random()*6.28, off:new THREE.Vector3((Math.random()-0.5)*16,(Math.random()-0.5)*4,(Math.random()-0.5)*16)};
+    b.userData={L,R,ph:srnd()*6.28, off:new THREE.Vector3((srnd()-0.5)*16,(srnd()-0.5)*4,(srnd()-0.5)*16)};
     flock.add(b); birds.push(b);
   }
   scene.add(flock);
@@ -5561,7 +5593,7 @@ function updateSkyBirds(dt){
 function _birdBurst(a, px, pz){
   const up = (b)=>{
     b.state = 'fly'; b.flyT = 0;
-    b.dir = Math.atan2(b.x-px, b.z-pz) + (Math.random()-0.5)*0.9;
+    b.dir = Math.atan2(b.x-px, b.z-pz) + (srnd()-0.5)*0.9;
     if(typeof puff === 'function')
       puff(new THREE.Vector3(b.x, b.y + 0.06, b.z), 0xa89878, 3, 0.11, 0.5, 0.45, 0.7);
   };
@@ -5599,7 +5631,7 @@ function _spawnSmall(kind, x, z, yaw){
   const a = {
     kind, group:g, head:built.head, legs:built.legs,
     x, z, y, yaw: yaw || 0, hp: 1,
-    state: 'idle', t: 0, dir: Math.random()*Math.PI*2,
+    state: 'idle', t: 0, dir: srnd()*Math.PI*2,
     burst: 0, pause: 0, homeX:x, homeZ:z, alive:true, dead:0
   };
   // the animal carries its own materials so the lock can light up on its body
@@ -5650,7 +5682,7 @@ function spawnBird(x, z, yaw){ return _spawnSmall('bird', x, z, yaw); }
 // in the water channel, too near its edge, in the sea, on a cliff, or on a steep face
 function _drySpot(cx, cz, rMin, rMax, tries){
   for(let i=0;i<tries;i++){
-    const ang=Math.random()*Math.PI*2, r=rMin+Math.random()*(rMax-rMin);
+    const ang=srnd()*Math.PI*2, r=rMin+srnd()*(rMax-rMin);
     const x=cx+Math.cos(ang)*r, z=cz+Math.sin(ang)*r;
     const h=terrainHeight(x,z);
     if(h < SEA_Y + 2.6 || h > 60) continue;
@@ -5667,7 +5699,7 @@ function setupAnimals(){
   // a handful in the forest region; one bear in the deep forest
   const spots = [];
   for(let i=0;i<7;i++){
-    const ang = Math.random()*Math.PI*2, r = 60 + Math.random()*90;
+    const ang = srnd()*Math.PI*2, r = 60 + srnd()*90;
     const s = _drySpot(Math.cos(ang)*r, Math.sin(ang)*r, 0, 26, 40);
     if(s) spots.push(['rabbit', s[0], s[1]]);
   }
@@ -5682,7 +5714,7 @@ function setupAnimals(){
   // ground birds: coveys of four. One bird going up is a speck; four going up
   // at once with dust under them reads from across the field.
   for(let c=0;c<4;c++){
-    const ang=Math.random()*Math.PI*2, r=13+Math.random()*38;
+    const ang=srnd()*Math.PI*2, r=13+srnd()*38;
     const s0=_drySpot(Math.cos(ang)*r, 26+Math.sin(ang)*r*0.7, 6, 26, 40);
     if(!s0) continue;
     for(let i=0;i<4;i++){
@@ -5693,7 +5725,7 @@ function setupAnimals(){
   for(const [k,x,z] of spots){
     const y = terrainHeight(x,z);
     if(y < 2 || y > 60) continue;                  // not in the sea or on a cliff top
-    (k === 'bird' ? spawnBird : spawnHare)(x, z, Math.random()*Math.PI*2);
+    (k === 'bird' ? spawnBird : spawnHare)(x, z, srnd()*Math.PI*2);
   }
   SKY = setupSkyBirds();
 }
@@ -6078,7 +6110,7 @@ function spawnBeast(kind, x, z, yaw){
   const a = {
     kind, cfg, group:g, animator:s.animator,
     x, z, y:g.position.y, yaw: yaw || 0,
-    hp:cfg.hp, hpMax:cfg.hp, state:'idle', t:0, dir:Math.random()*Math.PI*2,
+    hp:cfg.hp, hpMax:cfg.hp, state:'idle', t:0, dir:srnd()*Math.PI*2,
     clip:'', alive:true, dead:0, atk:0, atkHit:false, target:null, lastHurt:0
   };
   const row = s.row;
@@ -6326,13 +6358,13 @@ function setupBeasts(){
   const spots = [];
   // elk: the open meadow, where the player can see them from the start
   for(let i=0;i<7;i++){
-    const ang = Math.random()*Math.PI*2, r = 30 + Math.random()*55;
+    const ang = srnd()*Math.PI*2, r = 30 + srnd()*55;
     const s = _drySpot(Math.cos(ang)*r, 34 + Math.sin(ang)*r*0.6, 0, 14, 40);
     if(s) spots.push(['elk', s[0], s[1]]);
   }
   // boar: closer in, in cover
   for(let i=0;i<5;i++){
-    const ang = Math.random()*Math.PI*2, r = 20 + Math.random()*45;
+    const ang = srnd()*Math.PI*2, r = 20 + srnd()*45;
     const s = _drySpot(Math.cos(ang)*r, 24 + Math.sin(ang)*r*0.7, 0, 12, 40);
     if(s) spots.push(['boar', s[0], s[1]]);
   }
@@ -6348,7 +6380,7 @@ function setupBeasts(){
   for(const [k, x, z] of spots){
     const y = terrainHeight(x, z);
     if(y < 2 || y > 60) continue;
-    spawnBeast(k, x, z, Math.random()*Math.PI*2);
+    spawnBeast(k, x, z, srnd()*Math.PI*2);
   }
 }
 
