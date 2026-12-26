@@ -2382,6 +2382,22 @@ function ensureVertexColour(root){
 
 const GROUND_TEX = makeGroundTexture();
 const TERRAIN_MAT = new THREE.MeshStandardMaterial({vertexColors:true, flatShading:false, map:GROUND_TEX, roughness:1.0, metalness:0.0});
+// BARK NEAR FADE: trunk geometry is merged into the chunk mesh, so there is no per-trunk anchor to
+// collapse toward. Instead the vertex is collapsed toward the EYE in view space: anything within
+// 1.55 m of the lens shrinks into it and stops occluding. That keeps the camera where it belongs -
+// pushing the camera back to dodge a trunk shrank the character and opened the wood into a park.
+function barkNearFade(sh){
+  sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `
+    vec4 mvPosition = vec4( transformed, 1.0 );
+    #ifdef USE_INSTANCING
+      mvPosition = instanceMatrix * mvPosition;
+    #endif
+    mvPosition = modelViewMatrix * mvPosition;
+    float _nd = length( mvPosition.xyz );
+    mvPosition.xyz *= smoothstep( 0.45, 1.55, _nd );
+    gl_Position = projectionMatrix * mvPosition;
+  `);
+}
 const PROP_MAT = new THREE.MeshStandardMaterial({
   vertexColors:true, flatShading:true,
   roughness:0.95, metalness:0.0
@@ -3195,6 +3211,22 @@ let GY = null;
 function groundAt(x, z){ return GY ? GY(x, z) : terrainHeight(x, z); }
 const _gyRay = new THREE.Raycaster(); _gyRay.far = 900;
 const _gyDown = new THREE.Vector3(0, -1, 0), _gyUp = new THREE.Vector3(0, 1, 0);
+// The same surface, computed instead of raycast. meshGroundFn() raycast every single placement against
+// the chunk mesh - a thousand-odd triangle tests per prop, which is where the boot time went. The grid
+// the mesh is built from is already known, so interpolate that instead: same surface, O(1) per lookup.
+function gridGroundFn(x0, z0, segs){
+  const N = segs+1, step = CH/segs;
+  const H = new Float32Array(N*N);
+  for(let j=0;j<N;j++) for(let i=0;i<N;i++) H[j*N+i] = terrainHeight(x0+i*step, z0+j*step);
+  return (x, z) => {
+    const fx = (x-x0)/step, fz = (z-z0)/step;
+    const i = Math.floor(fx), j = Math.floor(fz);
+    const u = fx-i, v = fz-j;
+    const ci = Math.max(0, Math.min(segs-1, i)), cj = Math.max(0, Math.min(segs-1, j));
+    const h00 = H[cj*N+ci], h10 = H[cj*N+ci+1], h01 = H[(cj+1)*N+ci], h11 = H[(cj+1)*N+ci+1];
+    return (h00*(1-u)+h10*u)*(1-v) + (h01*(1-u)+h11*u)*v;
+  };
+}
 function meshGroundFn(mesh){
   mesh.updateMatrixWorld(true);
   return (x, z) => {
@@ -3268,7 +3300,7 @@ const World = {
     }
     let impKeys = [];
     if(dist < PROP_R){
-      GY = meshGroundFn(_terMesh);
+      GY = gridGroundFn(cx*CH+CH_OFF, cz*CH+CH_OFF, segs);
       let pr;
       try{ pr = buildChunkProps(cx,cz,dist,this.lastPx,this.lastPz); }
       finally { GY = null; }
@@ -4949,6 +4981,23 @@ try{
   if(typeof LEAF_MAT_PINE!=='undefined') nearFadePatch(LEAF_MAT_PINE);
 }catch(e){ window.__nearFadeErr = String(e).slice(0,80); }
 
+// ROCK MATERIAL FOR SCATTER PROPS. ROCK_MAT carries vertexColors: true and the photoscan rock
+// exports have no colour attribute, so WebGL feeds the shader a default white - which is why the
+// rock clusters on the hillside read as styrofoam blobs and win every frame they are in. This clone
+// drops vertex colours, sets a grey-brown stone tone that sits in the ground rather than on it, and
+// keeps the scan's own map and normal map.
+let _scatterRock = null;
+function scatterRockMat(){
+  if(_scatterRock) return _scatterRock;
+  if(typeof ROCK_MAT === 'undefined' || !ROCK_MAT) return null;
+  _scatterRock = ROCK_MAT.clone();
+  _scatterRock.vertexColors = false;
+  _scatterRock.color = new THREE.Color(0.44, 0.43, 0.39);
+  _scatterRock.roughness = 0.95; _scatterRock.metalness = 0.0;
+  _scatterRock.needsUpdate = true;
+  return _scatterRock;
+}
+
 function scatterMesh(key, list){
   if(!list || !list.length) return null;
   if(!SCATTER_GEO[key]){
@@ -4967,7 +5016,7 @@ function scatterMesh(key, list){
       .multiply(new THREE.Matrix4().makeTranslation(0, -bb.min.y, 0));
     // a couple of the rock exports arrive without their albedo bound, which renders
     // them as white blobs; every rock in this world shares the scanned rock material
-    const rockMat = (typeof ROCK_MAT !== 'undefined' && (key.indexOf('rock') === 0 || key.indexOf('sand_rock') === 0)) ? ROCK_MAT : null;
+    const rockMat = (key.indexOf('rock') === 0 || key.indexOf('sand_rock') === 0) ? scatterRockMat() : null;
     SCATTER_GEO[key] = meshes.map(src=>({
       geo:src.geometry.clone(),
       // rock-type props always take the scanned rock material: at least one of these
@@ -5907,6 +5956,9 @@ function updatePlayer(dt){
       if(tMin < 1){ cx = hx + (cx-hx)*tMin; cy = hy + (cy-hy)*tMin; cz = hz + (cz-hz)*tMin; }
     }
   }
+  // (a 1.6 m clearance push was tried here and removed: it kept trunks out of the lens but pushed the
+  // camera so far back in a stand that the character shrank to a distant figure and the wood opened
+  // out into a park. The trunk is faded in the bark shader instead, which leaves the framing alone.)
   camera.position.set(cx, cy, cz);
   // the seat is 3.15 m behind him, but the trunk pull-in and the ground clamp can
   // bring it right up to his back. If it gets inside the body the camera sees the
@@ -9089,6 +9141,7 @@ function applySurfaces(){
   if(TEX.bark_nor){ PROP_MAT.normalMap = TEX.bark_nor; PROP_MAT.normalScale = new THREE.Vector2(1.5, 1.5); TEX.bark_nor.repeat.set(1.4, 1.4); }
   if(TEX.bark_arm){ PROP_MAT.roughnessMap = TEX.bark_arm; TEX.bark_arm.repeat.set(1.4, 1.4); }
   PROP_MAT.color.setRGB(0.80, 0.74, 0.66);
+  PROP_MAT.onBeforeCompile = barkNearFade;   // a trunk in front of the lens fades instead of blocking
   PROP_MAT.envMapIntensity = 0.35;
   PROP_MAT.needsUpdate = true;
   PROP_PLAIN_MAT.envMapIntensity = 0.35;
