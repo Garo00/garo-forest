@@ -3442,7 +3442,7 @@ function makeLeafTexture(kind){
         const py = -len*t;
         const side = (i % 2) ? 1 : -1;
         c.save(); c.translate(px, py); c.rotate(side*(0.60 + rnd()*0.40));
-        leafShape(31 + rnd()*15, 9 + rnd()*4, 0.90 + rnd()*0.10);
+        leafShape(35 + rnd()*17, 10 + rnd()*4.5, 0.90 + rnd()*0.10);
         c.restore();
       }
       c.save(); c.translate(0, -len); c.rotate((rnd()-0.5)*0.35);
@@ -3468,6 +3468,11 @@ function makeLeafTexture(kind){
       const a = rnd()*Math.PI*2, r = Math.sqrt(rnd())*66;
       sprig(256 + Math.cos(a)*r, 256 + Math.sin(a)*r, rnd()*Math.PI*2, 60 + rnd()*40, 5 + Math.floor(rnd()*2));
     }
+    for(let i=0;i<9;i++){
+      const a = rnd()*Math.PI*2, r = 40 + Math.sqrt(rnd())*52;
+      sprig(256 + Math.cos(a)*r, 256 + Math.sin(a)*r, rnd()*Math.PI*2, 66 + rnd()*34, 5 + Math.floor(rnd()*2));
+    }
+
   }
 
   return foliageTexture(cv);
