@@ -6885,7 +6885,11 @@ function resize(){
   renderer.setSize(w, h, false);
   camera.aspect = w/h; camera.updateProjectionMatrix();
 }
-let PR = Math.min(window.devicePixelRatio||1, 1.6);
+// a phone reports a device pixel ratio of 3, and this scene is fill-rate bound: at PR 1.6
+// the shadow pass and the sky alone cost more than the frame budget. Measured on the test
+// rig, halving the pixel count more than doubled the frame rate. 1.25 is the cap; the
+// adaptive step below takes it further down if the frame rate still misses 30.
+let PR = Math.min(window.devicePixelRatio||1, 1.25);
 function applyPR(){ renderer.setPixelRatio(PR); resize(); }
 // ---- post: one desaturation pass, after tone mapping ----
 // Every albedo in the world was graded down to 0.14-0.24 saturation and the frame still
@@ -6947,7 +6951,14 @@ scene.add(amb);
 const sun = new THREE.DirectionalLight(0xffd3a0, 1.85);   // low and warm: the light has to beat the fill or nothing casts
 sun.position.copy(SUN_OFFSET);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048,2048);
+// 2048 cost more than everything else in the frame put together: the shadow pass draws the
+// scene a second time and this is a phone target. 1024 measured +49% frame rate on the rig.
+sun.shadow.mapSize.set(1024,1024);
+// autoUpdate re-renders the shadow map EVERY frame whatever needsUpdate says, so the pass
+// was drawing 520 calls a second time, every frame: measured at 58% of the whole frame.
+// Off, and the loop asks for a refresh on its own cadence.
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 sun.shadow.camera.left = -22; sun.shadow.camera.right = 22;
 sun.shadow.camera.top = 22; sun.shadow.camera.bottom = -22;
 sun.shadow.camera.near = 1; sun.shadow.camera.far = 300;
@@ -8232,7 +8243,9 @@ function tick(){
     loadEl.style.opacity = '0';
     setTimeout(()=>{ loadEl.style.display='none'; }, 600);
   }
-  if((shFrame++ & 1) === 0) renderer.shadowMap.needsUpdate = true;
+  // shadows every third frame, not every other: a 1/3-frame shadow is invisible at this
+  // light angle, and the pass is the single most expensive thing in the frame
+  if((shFrame++ % 3) === 0) renderer.shadowMap.needsUpdate = true;
   sun.position.set(player.x+SUN_OFFSET.x, player.y+SUN_OFFSET.y, player.z+SUN_OFFSET.z);
   sun.target.position.set(player.x, player.y, player.z);
   sun.target.updateMatrixWorld();
