@@ -3284,10 +3284,13 @@ const SUN_DIR = SUN_OFFSET.clone().normalize();
 // the foliage read as painted cardboard.
 const _lc = new THREE.Color();
 function leafColor(base, tv, hf, out, rnd){
-  const shade = tv * (0.74 + 0.46*hf) * (0.84 + 0.26*out) * (0.92 + rnd()*0.16);
+  // the crown used to gain 32% brightness and 11% green over the base tint, which put the near
+  // cards at a chartreuse that no tree at 20 m shares. The far canopy is a deep green, so the
+  // near leaves have to land on the same green or walking towards a tree changes its colour.
+  const shade = tv * (0.84 + 0.18*hf) * (0.86 + 0.18*out) * (0.94 + rnd()*0.12);
   _lc.set(base).multiplyScalar(shade);
-  _lc.r *= 0.93 + 0.13*hf;
-  _lc.g *= 0.96 + 0.15*hf;
+  _lc.r *= 0.96 + 0.06*hf;
+  _lc.g *= 0.98 + 0.06*hf;
   return _lc.getHex();
 }
 
@@ -3439,7 +3442,7 @@ function makeLeafTexture(kind){
         const py = -len*t;
         const side = (i % 2) ? 1 : -1;
         c.save(); c.translate(px, py); c.rotate(side*(0.60 + rnd()*0.40));
-        leafShape(26 + rnd()*13, 7.5 + rnd()*3.5, 0.88 + rnd()*0.12);
+        leafShape(31 + rnd()*15, 9 + rnd()*4, 0.90 + rnd()*0.10);
         c.restore();
       }
       c.save(); c.translate(0, -len); c.rotate((rnd()-0.5)*0.35);
@@ -3457,6 +3460,13 @@ function makeLeafTexture(kind){
     for(let i=0;i<7;i++){
       const a = rnd()*Math.PI*2, r = Math.sqrt(rnd())*58;
       sprig(256 + Math.cos(a)*r, 256 + Math.sin(a)*r, rnd()*Math.PI*2, 54 + rnd()*36, 4 + Math.floor(rnd()*2));
+    }
+    // a card that is a quarter leaves and three quarters holes reads as scattered confetti
+    // however many of them you stack, which is what the near canopy looked like. This pass
+    // fills the middle of the card so a clump of cards has a solid centre and a ragged edge.
+    for(let i=0;i<12;i++){
+      const a = rnd()*Math.PI*2, r = Math.sqrt(rnd())*66;
+      sprig(256 + Math.cos(a)*r, 256 + Math.sin(a)*r, rnd()*Math.PI*2, 60 + rnd()*40, 5 + Math.floor(rnd()*2));
     }
   }
 
@@ -3547,7 +3557,7 @@ function makeLeafMaterial(tex){
        transformed.x += sway;
        transformed.z += sway*0.6;`);
   };
-  return addBacklight(m, 0.62);
+  return addBacklight(m, 0.34);
 }
 // grass blades: the same wind clock as the leaves, weighted so the tips move and the
 // roots stay planted. Instanced, one draw call per near chunk.
@@ -3792,7 +3802,7 @@ function buildPine(parts, cards, x, y, z, sca, rotY, detail, rnd){
   // is a green sheet at arm's length, and the tiers start lower so the bare pole is not the
   // first thing he sees when he walks up to a pine
   const tiers = detail ? 7 : 3;
-  const tint = 0x2f5a34;
+  const tint = 0x22421f;
   const tv = 0.84 + rnd()*0.32;                    // this tree's own green
   for(let t=0;t<tiers;t++){
     const f = t/(tiers-1 || 1);
@@ -3827,7 +3837,7 @@ function buildOak(parts, cards, x, y, z, sca, rotY, detail, rnd){
   const lean = (rnd()-0.5)*0.07;
   // A tree at arm's length is a trunk that FORKS. The old build ran one unbroken column to the
   // crown and pinned the cards straight to it, which is why it read as a pole with green sheets.
-  const forkH = H*(detail ? 0.60 : 0.74);
+  const forkH = H*(detail ? 0.42 : 0.62);
   const segs = detail ? 2 : 1;
   for(let sgi=0; sgi<segs; sgi++){
     const segH = forkH/segs, rr = r0*(1 - sgi*0.24);
@@ -3839,8 +3849,8 @@ function buildOak(parts, cards, x, y, z, sca, rotY, detail, rnd){
   const nb = detail ? 3 : 2;
   for(let i=0;i<nb;i++){
     const a = rotY + i*(Math.PI*2/nb) + rnd()*0.55;
-    const tilt = 0.38 + rnd()*0.24;                 // radians from vertical
-    const len = (1.4 + rnd()*1.0)*sca;
+    const tilt = 0.46 + rnd()*0.26;                 // radians from vertical
+    const len = (1.7 + rnd()*1.1)*sca;
     pushLimb(parts, x, y+forkH*0.94, z, a, tilt, len, 0.115*sca, 0x4a3a26, 0.15);
     limbs.push({ x: x + Math.sin(a)*Math.sin(tilt)*len,
                  y: y+forkH*0.94 + Math.cos(tilt)*len,
@@ -3849,23 +3859,39 @@ function buildOak(parts, cards, x, y, z, sca, rotY, detail, rnd){
   }
   // canopy: many small cards around the limb tips. Ten small cards read as foliage; one big
   // one reads as a painted board, and a card is one instance either way.
-  const tint = 0x3f6f33;
+  const tint = 0x24401c;
   const tv = 0.84 + rnd()*0.32;
-  const n = detail ? 96 : 24;
-  for(let i=0;i<n;i++){
-    const L = limbs[i % limbs.length];
-    const spread = (0.30 + rnd()*1.10)*sca;
-    const a2 = L.a + (rnd()-0.5)*2.4;
-    const rr = Math.sqrt(rnd())*spread;
-    const cx = L.x + Math.cos(a2)*rr;
-    const cz = L.z + Math.sin(a2)*rr;
-    const cy = L.y + (rnd()-0.22)*1.55*sca;
-    const s = (0.26 + rnd()*0.26)*sca;
-    const hf = Math.min(1, Math.max(0, (cy-y)/H));
-    const out = Math.min(1, rr/(2.2*sca));
-    pushCard(cards.broad, cx, cy, cz,
-             (rnd()-0.5)*1.3, rnd()*6.28, (rnd()-0.5)*1.1,
-             s, s*0.92, leafColor(tint, tv, hf, out, rnd));
+  // clumps: a canopy is a mass of leaves, not a scatter of single cards. Each clump is a
+  // centre on a squashed shell around the crown with eight overlapping cards inside it, so
+  // the silhouette is solid where the foliage is and open between clumps.
+  const cyC = y + H*0.46, Rx = 2.15*sca, Ry = 1.55*sca;
+  const ncl = detail ? 18 : 4;
+  for(let ci=0; ci<ncl; ci++){
+    let bx, by2, bz;
+    if(ci < ncl*0.6 && limbs.length){
+      const L = limbs[ci % limbs.length];
+      bx = L.x + (rnd()-0.5)*0.9*sca;
+      by2 = L.y + (rnd()-0.3)*1.0*sca;
+      bz = L.z + (rnd()-0.5)*0.9*sca;
+    } else {
+      const th = rnd()*6.283, ph = Math.acos(1 - 2*rnd());
+      const rr = Math.pow(rnd(), 0.45);
+      bx = x + Math.sin(ph)*Math.cos(th)*Rx*rr;
+      by2 = cyC + Math.cos(ph)*Ry*rr*0.85;
+      bz = z + Math.sin(ph)*Math.sin(th)*Rx*rr;
+    }
+    const nIn = detail ? 9 : 5;
+    for(let k=0;k<nIn;k++){
+      const px = bx + (rnd()-0.5)*0.62*sca;
+      const py = by2 + (rnd()-0.5)*0.52*sca;
+      const pz = bz + (rnd()-0.5)*0.62*sca;
+      const s = (0.38 + rnd()*0.26)*sca;
+      const hf = Math.min(1, Math.max(0, (py-y)/H));
+      const out = Math.min(1, Math.hypot(px-x, pz-z)/(2.4*sca));
+      pushCard(cards.broad, px, py, pz,
+               (rnd()-0.5)*1.4, rnd()*6.28, (rnd()-0.5)*1.2,
+               s, s*0.92, leafColor(tint, tv, hf, out, rnd));
+    }
   }
   return 0.46*sca;
 }
@@ -3899,22 +3925,29 @@ function buildBirch(parts, cards, x, y, z, sca, rotY, detail, rnd){
   }
   // crown: from about half height to the tip, plus a column of cards hugging the
   // trunk so no bare white pole shows between the leaves
-  const tint = 0x6d8a3c;
+  const tint = 0x35501f;
   const tv = 0.84 + rnd()*0.32;
   // many small cards, crown starting lower: a metre-wide card at arm's length is a green
   // sheet, and a crown that starts at half height leaves a bare pole at eye level
-  const n = detail ? 84 : 20;
-  for(let i=0;i<n;i++){
-    const a = rotY + i*2.399 + rnd()*0.7;
-    const rr = (i===0 ? 0 : (0.30 + rnd()*1.35))*sca;
-    const cy = y + H*(0.30 + Math.pow(rnd(), 0.85)*0.66);
-    const s = (i===0 ? 0.9 : 0.30+rnd()*0.28)*sca;
-    const hf = Math.min(1, Math.max(0, (cy-y)/H));
-    const out = Math.min(1, rr/(1.6*sca));
-    pushCard(cards.broad, x+Math.cos(a)*rr, cy, z+Math.sin(a)*rr,
-             (rnd()-0.5)*1.1, rnd()*6.28, (rnd()-0.5)*0.9,
-             s, s*0.9,
-             leafColor(tint, tv, hf, out, rnd));
+  const ncl = detail ? 16 : 4;
+  for(let ci=0; ci<ncl; ci++){
+    const f = ci/ncl;
+    const a = rotY + ci*2.399 + rnd()*0.6;
+    const rr = (0.35 + Math.pow(rnd(),0.6)*1.75)*sca;
+    const cy = y + H*(0.24 + f*0.66) + (rnd()-0.5)*0.3*sca;
+    const bx = x + Math.cos(a)*rr, bz = z + Math.sin(a)*rr;
+    const nIn = detail ? 7 : 5;
+    for(let k=0;k<nIn;k++){
+      const px = bx + (rnd()-0.5)*0.58*sca;
+      const py = cy + (rnd()-0.5)*0.55*sca;
+      const pz = bz + (rnd()-0.5)*0.58*sca;
+      const s = (0.36 + rnd()*0.24)*sca;
+      const hf = Math.min(1, Math.max(0, (py-y)/H));
+      const out = Math.min(1, Math.hypot(px-x, pz-z)/(2.0*sca));
+      pushCard(cards.broad, px, py, pz,
+               (rnd()-0.5)*1.2, rnd()*6.28, (rnd()-0.5)*1.0,
+               s, s*0.9, leafColor(tint, tv, hf, out, rnd));
+    }
   }
   {
     const ncol = detail ? 8 : 3;
@@ -3952,7 +3985,7 @@ function buildSapling(parts, cards, x, y, z, sca, rotY, rnd, kind){
     by += segH*0.99;
   }
   if(pine){
-    const tint = 0x2f5a34;
+    const tint = 0x22421f;
     const tv = 0.86 + rnd()*0.28;
     for(let t=0;t<4;t++){
       const f = t/3;
@@ -3972,7 +4005,7 @@ function buildSapling(parts, cards, x, y, z, sca, rotY, rnd, kind){
     pushCard(cards.pine, x, y+H*1.0, z, 0.1, rotY, 0, 0.42*sca, 0.38*sca,
              leafColor(tint, tv, 1.0, 1.0, rnd));
   } else {
-    const tint = 0x3f6f33;
+    const tint = 0x24401c;
     const tv = 0.86 + rnd()*0.28;
     for(let i=0;i<3;i++){
       const a = rotY + i*2.1 + rnd()*0.6;
