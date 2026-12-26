@@ -3459,10 +3459,11 @@ function makeLeafTexture(kind){
     // was canvas drawing. Two variants kill the visible repeat, which is the point, at roughly the
     // old cost. A card is drawn once either way; this is a fill-rate bill, not a memory bill.
     const VARS = [
-      { a:13, b:6, c2:10, d:7 },
-      { a:9,  b:3, c2:6,  d:3 }
+      { a:13, b:6, c2:10, d:7 },   // dense
+      { a:9,  b:3, c2:6,  d:3 },   // open
+      { a:10, b:5, c2:8, d:6 }     // solid clump: the big leaves below do the filling
     ];
-    const CELLS = [[0,0],[256,0]];
+    const CELLS = [[0,0],[256,0],[0,256]];
     for(let v=0; v<VARS.length; v++){
       const V = VARS[v], ox = CELLS[v][0], oy = CELLS[v][1];
       c.save();
@@ -3485,6 +3486,17 @@ function makeLeafTexture(kind){
       for(let i=0;i<V.d;i++){
         const a = rnd()*Math.PI*2, r = 40 + Math.sqrt(rnd())*52;
         sprig(256 + Math.cos(a)*r, 256 + Math.sin(a)*r, rnd()*Math.PI*2, 66 + rnd()*34, 5 + Math.floor(rnd()*2));
+      }
+      if(v === 2){
+        // the solid cell: big leaves packed through the middle so two overlapping cards leave no
+        // hole. The sprigs above still fray the outline, so a card of this cell on a silhouette
+        // does not read as a green paddle.
+        for(let i=0;i<11;i++){
+          const a = rnd()*Math.PI*2, r = Math.sqrt(rnd())*118;
+          c.save(); c.translate(256 + Math.cos(a)*r, 256 + Math.sin(a)*r); c.rotate(rnd()*Math.PI*2);
+          leafShape(52 + rnd()*26, 14 + rnd()*7, 0.95 + rnd()*0.05);
+          c.restore();
+        }
       }
       c.restore();
     }
@@ -3574,8 +3586,13 @@ function makeLeafMaterial(tex, atlas){
          vec3 iph = instanceMatrix[3].xyz;
          // which atlas cell this card shows: a hash of its own position, so a clump of cards is
          // not four copies of the same shape. Free - no extra attribute, no extra texture.
+         // A card inside the crown takes the solid cell; a card on the silhouette takes one of
+         // the two frayed cells. Which one it is rides on the sign of the instance's X scale, set
+         // when the tree is built: no extra attribute, no second material, no extra draw call.
+         // A negative X scale mirrors the card, which for a leaf cluster is invisible.
+         float _inner = step(instanceMatrix[0].x, 0.0);
          float _ha = fract(sin(dot(iph.xz, vec2(12.9898, 78.233))) * 43758.5453);
-         vCell = vec2(step(0.5, _ha) * 0.5, 0.0);
+         vCell = mix(vec2(step(0.5, _ha) * 0.5, 0.0), vec2(0.0, 0.5), _inner);
        #else
          vec3 iph = vec3(0.0);
          vCell = vec2(0.0);
@@ -3927,9 +3944,12 @@ function buildOak(parts, cards, x, y, z, sca, rotY, detail, rnd){
       const s = (0.38 + rnd()*0.26)*sca;
       const hf = Math.min(1, Math.max(0, (py-y)/H));
       const out = Math.min(1, Math.hypot(px-x, pz-z)/(2.4*sca));
+      // negative X scale marks this card as inside the crown, so the shader gives it the solid
+      // atlas cell; the outer shell keeps the frayed cells that make the silhouette read as leaves
+      const inner = Math.hypot(px-x, pz-z) < Rx*0.66;
       pushCard(cards.broad, px, py, pz,
                (rnd()-0.5)*1.4, rnd()*6.28, (rnd()-0.5)*1.2,
-               s, s*0.92, leafColor(tint, tv, hf, out, rnd));
+               inner ? -s : s, s*0.92, leafColor(tint, tv, hf, out, rnd));
     }
   }
   return 0.46*sca;
@@ -3984,9 +4004,10 @@ function buildBirch(parts, cards, x, y, z, sca, rotY, detail, rnd){
       const s = (0.36 + rnd()*0.24)*sca;
       const hf = Math.min(1, Math.max(0, (py-y)/H));
       const out = Math.min(1, Math.hypot(px-x, pz-z)/(2.0*sca));
+      const inner = Math.hypot(px-x, pz-z) < 0.85*sca;
       pushCard(cards.broad, px, py, pz,
                (rnd()-0.5)*1.2, rnd()*6.28, (rnd()-0.5)*1.0,
-               s, s*0.9, leafColor(tint, tv, hf, out, rnd));
+               inner ? -s : s, s*0.9, leafColor(tint, tv, hf, out, rnd));
     }
   }
   {
