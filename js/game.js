@@ -3321,40 +3321,57 @@ function makeLeafTexture(kind){
     c.fillStyle = '#eef4e6';
     c.fillRect(58, 2, 12, 124);
   } else {
-    // a leaf CLUSTER, not a leaf blob: many small pointed leaves spread over the
-    // card with real gaps between them, so at two paces the silhouette is leaves
-    // and the interior has holes instead of one flat green sheet
-    const leaf = (x, y, len, wid, rot)=>{
-      c.save(); c.translate(x, y); c.rotate(rot);
-      c.fillStyle = 'rgba(242,248,232,'+(0.86 + rnd()*0.14).toFixed(3)+')';
+    // Real leaves, drawn as leaves. The first version was a pile of blobs: raising the
+    // texture to 512 only made the blobs sharper, and a sharp blob is still a blob, which is
+    // why the canopy went from "stickers" to "static". This draws a pointed leaf with a stem
+    // and a midrib, hangs them alternately along a curved stem, and puts sprigs on the card
+    // with real transparent gaps between them, so the pixels have a shape to resolve.
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.lineCap = 'round';
+    const leafShape = (L, W, alpha)=>{
+      c.fillStyle = 'rgba(244,250,236,'+alpha.toFixed(3)+')';
       c.beginPath();
-      c.moveTo(0, -len*0.5);
-      c.quadraticCurveTo(wid, -len*0.1, 0, len*0.5);
-      c.quadraticCurveTo(-wid, -len*0.1, 0, -len*0.5);
-      c.closePath(); c.fill();
+      c.moveTo(0, 0);
+      c.bezierCurveTo(W, -L*0.26, W*0.80, -L*0.76, 0, -L);
+      c.bezierCurveTo(-W*0.80, -L*0.76, -W, -L*0.26, 0, 0);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = 'rgba(226,238,210,'+(alpha*0.55).toFixed(3)+')';
+      c.lineWidth = Math.max(0.8, W*0.14);
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -L*0.92); c.stroke();
+    };
+    const sprig = (x, y, ang, len, n)=>{
+      c.save(); c.translate(x, y); c.rotate(ang);
+      c.strokeStyle = 'rgba(232,242,216,0.92)';
+      c.lineWidth = 2.6;
+      c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(len*0.10, -len*0.55, 0, -len); c.stroke();
+      for(let i=0;i<n;i++){
+        const t = (i + 0.75) / n;
+        const px = len*0.10*2*t*(1-t);
+        const py = -len*t;
+        const side = (i % 2) ? 1 : -1;
+        c.save(); c.translate(px, py); c.rotate(side*(0.60 + rnd()*0.40));
+        leafShape(26 + rnd()*13, 7.5 + rnd()*3.5, 0.88 + rnd()*0.12);
+        c.restore();
+      }
+      c.save(); c.translate(0, -len); c.rotate((rnd()-0.5)*0.35);
+      leafShape(30 + rnd()*10, 8 + rnd()*3, 0.92 + rnd()*0.08);
+      c.restore();
       c.restore();
     };
-    // rim first: the outline of the cluster is what reads against the sky
-    for(let i=0;i<30;i++){
-      const a = (i/30)*Math.PI*2 + rnd()*0.22;
-      const r = 42 + rnd()*15;
-      leaf(64+Math.cos(a)*r, 64+Math.sin(a)*r*0.92, 18+rnd()*10, 6+rnd()*4, a + Math.PI*0.5 + (rnd()-0.5)*0.5);
+    for(let i=0;i<14;i++){
+      const a = (i/14)*Math.PI*2 + (rnd()-0.5)*0.30;
+      const r = 26 + rnd()*46;
+      const x = 256 + Math.cos(a)*r, y = 256 + Math.sin(a)*r*0.94;
+      const out = a + Math.PI*0.5 + (rnd()-0.5)*0.7;
+      sprig(x, y, out, 62 + rnd()*44, 4 + Math.floor(rnd()*3));
     }
-    // and a fill of smaller ones inside
-    for(let i=0;i<52;i++){
-      const a = rnd()*Math.PI*2, r = Math.sqrt(rnd())*50;
-      leaf(64+Math.cos(a)*r, 64+Math.sin(a)*r*0.92, 15+rnd()*11, 5+rnd()*4, rnd()*6.28);
+    for(let i=0;i<7;i++){
+      const a = rnd()*Math.PI*2, r = Math.sqrt(rnd())*58;
+      sprig(256 + Math.cos(a)*r, 256 + Math.sin(a)*r, rnd()*Math.PI*2, 54 + rnd()*36, 4 + Math.floor(rnd()*2));
     }
-    // gaps: a canopy has sky in it
-    c.globalCompositeOperation = 'destination-out';
-    for(let i=0;i<10;i++){
-      const a = rnd()*Math.PI*2, r = 20 + rnd()*42;
-      c.beginPath();
-      c.ellipse(64+Math.cos(a)*r, 64+Math.sin(a)*r, 3.0+rnd()*4, 3.0+rnd()*4, 0, 0, Math.PI*2);
-      c.fill();
-    }
-    c.globalCompositeOperation = 'source-over';
   }
+
   const t = new THREE.CanvasTexture(cv);
   t.anisotropy = 1;
   t.generateMipmaps = true;
@@ -8583,6 +8600,55 @@ window.game = Object.assign(window.game || {}, {
   window.game = window.game || {};
   window.game.goFullscreen = goFull;
 })();
+
+// ---------- deterministic test hooks ----------
+// Neither agent's browser runs this game at anything like real speed (the software renderer
+// sits at about one frame per second), so every gameplay question was ending in "could not
+// earn a number". These two step the simulation on a fixed timestep and dump the state, so a
+// test can ask and answer without a frame, a click or a wait.
+window.advanceTime = function(ms){
+  const total = Math.max(0, Math.min(ms || 0, 300000)) / 1000;
+  const step = 1/60;
+  let t = 0, n = 0;
+  while(t < total - 1e-9){
+    const dt = Math.min(step, total - t);
+    if(typeof _glbTickAnimators === 'function') _glbTickAnimators(dt);
+    if(typeof water !== 'undefined' && water.mat && water.mat.uniforms.uTime) water.mat.uniforms.uTime.value += dt;
+    updatePlayer(dt);
+    updateWeapons(dt);
+    if(typeof updateAnimals === 'function') updateAnimals(dt);
+    if(typeof updateBeasts === 'function') updateBeasts(dt);
+    if(typeof deathUpdate === 'function') deathUpdate(dt);
+    if(typeof huntUpdate === 'function') huntUpdate(dt);
+    if(typeof survivalUpdate === 'function') survivalUpdate(dt);
+    World.update(player.x, player.z);
+    if(typeof grassFieldStep === 'function') grassFieldStep(player.x, player.z);
+    t += dt; n++;
+  }
+  return {steps:n, seconds:+total.toFixed(3)};
+};
+window.render_game_to_text = function(){
+  const st = (typeof World !== 'undefined' && World.stats) ? World.stats() : {};
+  const beasts = (typeof BEAST !== 'undefined' && BEAST.list) ? BEAST.list.map((a,i)=>({
+    id:i, kind:a.kind, x:+a.x.toFixed(2), z:+a.z.toFixed(2), y:+(a.y||0).toFixed(2),
+    hp:a.hp, alive:!!a.alive, state:a.state, moving:!!a.vx || !!a.vz
+  })) : [];
+  return JSON.stringify({
+    player:{ x:+player.x.toFixed(2), y:+player.y.toFixed(2), z:+player.z.toFixed(2),
+             yaw:+player.yaw.toFixed(2), pitch:+player.pitch.toFixed(2),
+             hp:player.hp, dead:!!player.dead },
+    weapon:{ mag:WPN.mag, magSize:WPN.magSize, reloadT:+(WPN.reloadT||0).toFixed(2),
+             cool:+(WPN.cool||0).toFixed(2), aim:+WPN.aim.toFixed(2) },
+    hunt:{ step:HUNT.step, counts:HUNT.counts.slice(),
+           label:(HUNT.contracts[HUNT.step]||{}).label||null,
+           need:(HUNT.contracts[HUNT.step]||{}).need||null },
+    world:{ chunks:st.chunks, queued:st.queued, colliders:st.colliders, errors:st.errors },
+    beasts:beasts,
+    animals:(typeof ANI !== 'undefined' && ANI.list) ? ANI.list.length : null,
+    tickError: window.__tickErr || null
+  });
+};
+
 
 // Object.assign copies a getter's VALUE, so the `player` getter in the debug hook above was
 // evaluated once at boot and game.player became a frozen snapshot of the spawn point: every
