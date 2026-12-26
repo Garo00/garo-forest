@@ -3911,6 +3911,25 @@ function buildOak(parts, cards, x, y, z, sca, rotY, detail, rnd){
   // one reads as a painted board, and a card is one instance either way.
   const tint = 0x24401c;
   const tv = 0.84 + rnd()*0.32;
+  // foliage ALONG the limbs, not only at their tips. The trunk showing through the bottom of the
+  // crown is what makes the tree read as a pole with leaves on top; a real oak carries leaves down
+  // its branches. Two clumps per limb, at 45% and 75% of its length, close to the wood.
+  for(const L of limbs){
+    for(const f of [0.45, 0.75]){
+      const bx = x + (L.x-x)*f, by2 = y + forkH*0.94 + (L.y - (y+forkH*0.94))*f, bz = z + (L.z-z)*f;
+      for(let k=0;k<5;k++){
+        const px = bx + (rnd()-0.5)*0.46*sca;
+        const py = by2 + (rnd()-0.5)*0.40*sca;
+        const pz = bz + (rnd()-0.5)*0.46*sca;
+        const s = (0.30 + rnd()*0.20)*sca;
+        const hf = Math.min(1, Math.max(0, (py-y)/H));
+        const out = Math.min(1, Math.hypot(px-x, pz-z)/(2.0*sca));
+        pushCard(cards.broad, px, py, pz,
+                 (rnd()-0.5)*1.4, rnd()*6.28, (rnd()-0.5)*1.2,
+                 s, s*0.92, leafColor(tint, tv, hf, out, rnd));
+      }
+    }
+  }
   // clumps: a canopy is a mass of leaves, not a scatter of single cards. Each clump is a
   // centre on a squashed shell around the crown with eight overlapping cards inside it, so
   // the silhouette is solid where the foliage is and open between clumps.
