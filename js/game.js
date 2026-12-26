@@ -3206,9 +3206,15 @@ const World = {
   },
 
   drain(){
-    // build a few chunks per frame so streaming never stalls the loop
-    let budget = 5;
-    while(budget-- > 0 && this.queue.length){
+    // build against a TIME budget, not a count. Five chunks a frame measured 9.5-15 ms each
+    // in the test browser, so one frame could spend 75 ms building and the player feels it as
+    // a hitch every time he crosses a boundary. 4 ms a frame keeps streaming invisible and
+    // only delays the far ring by a few frames.
+    const t0 = (typeof performance!=='undefined') ? performance.now() : 0;
+    const budgetMs = 4.0;
+    let built = 0;
+    while(this.queue.length && (built === 0 || (performance.now() - t0) < budgetMs)){
+      built++;
       const v = this.queue.shift();
       const k = this.key(v.cx, v.cz);
       try{
@@ -6587,6 +6593,7 @@ function _beastHud(){
 
 function updateBeasts(dt){
   if(typeof updateBlobShadows==='function') updateBlobShadows();
+  if(typeof updateBlood==='function') updateBlood();
   BEAST.t += dt;
   const px = player.x, pz = player.z;
   for(const a of BEAST.list){
@@ -6679,6 +6686,13 @@ function updateBeasts(dt){
     // clip selection
     const want = _beastClipFor(a);
     if(want) _beastClip(a, want, { loop:true });
+    if(a.bleeding > 0){
+      a.bleeding -= dt;
+      if(Math.hypot(a.x - a.bleedX, a.z - a.bleedZ) > 1.2){
+        a.bleedX = a.x; a.bleedZ = a.z;
+        if(typeof bloodDrop === 'function') bloodDrop(a.x, a.z, a.cfg.size);
+      }
+    }
     // the body follows the ground it stands on
     const h = terrainHeight(a.x, a.z);
     a.group.position.y = h;
@@ -6777,6 +6791,10 @@ function beastTakeHit(a, point){
     if(typeof huntOnKill === 'function') huntOnKill(a);
     return true;
   }
+  // wounded: it bleeds, and the trail is what lets the player follow it
+  a.bleeding = 12;
+  a.bleedX = a.x; a.bleedZ = a.z;
+  if(typeof bloodDrop === 'function') bloodDrop(a.x, a.z, a.cfg.size);
   // prey bolts, the bear turns on you
   if(a.cfg.flee){ a.state = 'flee'; a.t = 0; a.dir = Math.atan2(a.x - player.x, a.z - player.z); }
   else { a.state = 'chase'; a.t = 0; }
@@ -6844,6 +6862,56 @@ function updateBlobShadows(){
   BLOB.mesh.count=n;
   BLOB.n=n;
   if(BLOB.mesh.instanceMatrix) BLOB.mesh.instanceMatrix.needsUpdate=true;
+}
+
+
+// ---------- blood trail ----------
+// A wounded animal leaves a trail the player can follow: that is what makes a hit that does
+// not kill worth anything. One instanced mesh, one draw call, a pool of drops that fade out
+// after half a minute, laid flat on the terrain like the blob shadows.
+const BLOOD = { mesh:null, cap:120, next:0, drops:[] };
+function bloodTexture(){
+  const S=32, cv=document.createElement('canvas'); cv.width=cv.height=S;
+  const c=cv.getContext('2d');
+  const g=c.createRadialGradient(S/2,S/2,1,S/2,S/2,S/2);
+  g.addColorStop(0.00,'rgba(255,255,255,0.95)');
+  g.addColorStop(0.55,'rgba(255,255,255,0.55)');
+  g.addColorStop(1.00,'rgba(255,255,255,0.00)');
+  c.fillStyle=g; c.beginPath(); c.arc(S/2,S/2,S/2,0,7); c.fill();
+  const t=new THREE.CanvasTexture(cv); t.minFilter=THREE.LinearMipmapLinearFilter; return t;
+}
+function setupBlood(){
+  if(BLOOD.mesh || typeof scene==='undefined') return;
+  const g=new THREE.PlaneGeometry(1,1); g.rotateX(-Math.PI/2);
+  const m=new THREE.MeshBasicMaterial({ map:bloodTexture(), transparent:true, depthWrite:false,
+    color:0x3d0a08, opacity:0.85, fog:true, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-6 });
+  BLOOD.mesh=new THREE.InstancedMesh(g, m, BLOOD.cap);
+  BLOOD.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  BLOOD.mesh.frustumCulled=false;
+  BLOOD.mesh.name='blood_trail';
+  BLOOD.mesh.count=0;
+  scene.add(BLOOD.mesh);
+}
+function bloodDrop(x, z, size){
+  const ground=terrainHeight(x, z);
+  if(ground < 1.2) return;
+  BLOOD.drops.push({ x:x, z:z, y:ground+0.03, t:BEAST.t, s:(size||1)*(0.30+Math.random()*0.18) });
+  if(BLOOD.drops.length > BLOOD.cap) BLOOD.drops.shift();
+}
+function updateBlood(){
+  if(!BLOOD.mesh) return;
+  const life=28;
+  BLOOD.drops = BLOOD.drops.filter(function(d){ return BEAST.t - d.t < life; });
+  let n=0;
+  for(const d of BLOOD.drops){
+    const age=(BEAST.t - d.t)/life;
+    const k=Math.max(0.15, 1-age);
+    _m4.compose(_tr.set(d.x, d.y, d.z), _q.setFromEuler(_eu.set(0, 0, 0)), _sc.set(d.s*k, 1, d.s*k));
+    BLOOD.mesh.setMatrixAt(n, _m4);
+    n++;
+  }
+  BLOOD.mesh.count=n;
+  if(BLOOD.mesh.instanceMatrix) BLOOD.mesh.instanceMatrix.needsUpdate=true;
 }
 
 // ---------- credits ----------
@@ -8514,6 +8582,7 @@ setupWeapons();
   if(typeof setupAnimals==='function') setupAnimals();
   if(typeof setupBeasts==='function') setupBeasts();
   if(typeof setupBlobShadows==='function') setupBlobShadows();
+  if(typeof setupBlood==='function') setupBlood();
   if(typeof huntSetup==='function') huntSetup();
 
 // place the player on the ground
