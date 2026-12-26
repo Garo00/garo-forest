@@ -1268,7 +1268,10 @@ function buildRiverBed(){
     if(Math.hypot(mx-CAVE.x, mz-CAVE.z) < CAVE.rx*1.18) continue;
     // sand belongs in the channel, not painted across the meadow: drop any quad whose
     // ground is already above the water line
-    if(terrainHeight(mx,mz) > riverLevel(RIVER_SAMPLES[i][2]) - 0.02) continue;
+    // keep the bed WELL under the surface: this check used the analytic height while the drawn mesh
+    // is interpolated and sits lower on a slope, so a 2 cm margin let the bed surface on hillsides a
+    // hundred metres from the river and render there as a white patch.
+    if(terrainHeight(mx,mz) > riverLevel(RIVER_SAMPLES[i][2]) - 0.55) continue;
     idx.push(a,c2,b, b,c2,d);
   }
   const g=new THREE.BufferGeometry();
@@ -1277,6 +1280,7 @@ function buildRiverBed(){
   g.setIndex(idx);
   g.computeVertexNormals();
   const mesh=new THREE.Mesh(g, new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide,
+    color:0x4a4638,
     polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-4}));
   mesh.name='riverbed';
 
@@ -1296,7 +1300,7 @@ function buildRiverBed(){
     parts.push({geo:bb, matrix:m4.clone(), color: srnd()<0.5?0x403b31:0x4a443a, jitter:0.22});
   }
   if(parts.length){
-    const stones=new THREE.Mesh(mergeParts(parts), new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true}));
+    const stones=new THREE.Mesh(mergeParts(parts), new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true, color:0x6a6456}));
     stones.name='riverbed_stones';
     mesh.add(stones);
   }
@@ -2372,8 +2376,12 @@ function ensureVertexColour(root){
     const g = o.geometry;
     if(!g || !g.attributes || !g.attributes.position || g.attributes.color) return;
     const n = g.attributes.position.count;
-    const arr = new Float32Array(n*3); arr.fill(1);
+    // MID GREY, NOT WHITE. Filling a missing colour attribute with 1.0 made the bug invisible: the
+    // riverbed surfaced on hillsides a hundred metres from any river and rendered as a white patch.
+    // A missing attribute now fills neutral and is recorded by name.
+    const arr = new Float32Array(n*3); arr.fill(0.5);
     g.setAttribute('color', new THREE.BufferAttribute(arr,3));
+    (window.__vcolList = window.__vcolList || []).push((o.name||o.type)+'|'+(m.type||'')+'|'+(o.parent&&o.parent.name?o.parent.name:'')+'|verts='+n);
     fixed++;
   });
   window.__vcolFixed = (window.__vcolFixed||0) + fixed;
