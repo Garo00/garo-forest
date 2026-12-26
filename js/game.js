@@ -917,7 +917,7 @@ function mergePartsUV(parts){
   for(let pi=0; pi<parts.length; pi++){
     const p=parts[pi], g=geos[pi];
     const arr=g.attributes.position.array, ua=g.attributes.uv ? g.attributes.uv.array : null;
-    const bark = (p.geo===G_TRUNK || p.geo===G_BRANCH || p.geo===G_LIMB);
+    const bark = (p.geo===G_TRUNK || p.geo===G_BRANCH || p.geo===G_LIMB || p.geo===G_ROOT || p.geo===G_LOG);
     c.set(p.color);
     for(let i=0;i<arr.length;i+=3){
       const ly=arr[i+1];
@@ -2251,6 +2251,28 @@ const IMP_R = 5;     // inside this a tree is built for real, outside it is an i
 const BILL_R = 150;   // past this a tree is two crossed cards, not a trunk and 10 leaf cards
 const KID_R = 80;     // saplings and undergrowth only right around the player
 
+// A material with vertexColors on and a geometry that has NO colour attribute renders black:
+// the shader reads the default (0,0,0). That is what put a black slab lying across the grass -
+// a rock prop with the scanned rock material and no colours of its own. Rather than trust every
+// builder to remember, fill white wherever the attribute is missing.
+function ensureVertexColour(root){
+  if(!root || !root.traverse) return 0;
+  let fixed = 0;
+  root.traverse(o=>{
+    if(!o.isMesh) return;
+    const m = o.material;
+    if(!m || !m.vertexColors) return;
+    const g = o.geometry;
+    if(!g || !g.attributes || !g.attributes.position || g.attributes.color) return;
+    const n = g.attributes.position.count;
+    const arr = new Float32Array(n*3); arr.fill(1);
+    g.setAttribute('color', new THREE.BufferAttribute(arr,3));
+    fixed++;
+  });
+  window.__vcolFixed = (window.__vcolFixed||0) + fixed;
+  return fixed;
+}
+
 const GROUND_TEX = makeGroundTexture();
 const TERRAIN_MAT = new THREE.MeshStandardMaterial({vertexColors:true, flatShading:false, map:GROUND_TEX, roughness:1.0, metalness:0.0});
 const PROP_MAT = new THREE.MeshStandardMaterial({
@@ -2302,6 +2324,7 @@ function makeBarkTexture(){
   }
   const t=new THREE.CanvasTexture(cv);
   t.wrapS=t.wrapT=THREE.RepeatWrapping;
+  t.encoding=THREE.sRGBEncoding;          // bark albedo is colour, not data
   t.minFilter=THREE.LinearMipmapLinearFilter;
   t.generateMipmaps=true;
   t.anisotropy=1;
@@ -3149,6 +3172,7 @@ const World = {
     g.userData.lod = lod;
     g.userData.cx = cx; g.userData.cz = cz;
     g.userData.impKeys = impKeys;
+    ensureVertexColour(g);
     return g;
   },
 
@@ -3341,6 +3365,7 @@ function coverageMips(src){
 }
 function foliageTexture(cv){
   const t = new THREE.CanvasTexture(cv);
+  t.encoding = THREE.sRGBEncoding;        // leaf colour, not a mask
   t.mipmaps = coverageMips(cv);
   t.generateMipmaps = false;
   t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -4049,7 +4074,7 @@ function makeTreeBillTexture(kind){
   };
   // trunk: narrow at the top, flared at the base, kept clear of the canvas edge
   const tw = bare ? 4.5 : 5.0;
-  c.fillStyle = bare ? 'rgb(150,142,128)' : shade(0.10, 0.9);
+  c.fillStyle = bare ? 'rgb(104,94,80)' : shade(0.10, 0.9);
   c.beginPath();
   c.moveTo(32-tw*0.6, H-1); c.lineTo(32-tw*1.7, H-4);
   c.lineTo(32-tw*0.9, 2); c.lineTo(32+tw*0.9, 2);
@@ -4060,7 +4085,7 @@ function makeTreeBillTexture(kind){
     c.beginPath(); c.ellipse(x, y, r, r*0.82, rnd()*3, 0, Math.PI*2); c.fill();
   };
   if(bare){
-    c.strokeStyle = 'rgb(150,142,128)'; c.lineWidth = 3; c.lineCap = 'round';
+    c.strokeStyle = 'rgb(104,94,80)'; c.lineWidth = 3; c.lineCap = 'round';
     for(let i=0;i<4;i++){
       const y = H*(0.20 + i*0.17), s2 = i%2 ? 1 : -1;
       c.beginPath(); c.moveTo(32,y); c.lineTo(32+s2*(8+rnd()*8), y-11-rnd()*8); c.stroke();
@@ -4132,7 +4157,7 @@ const BILL_MAT_DEAD = makeBillMaterial('bare');
 // height, width, tint and collider radius for a tree drawn as a billboard.
 // Derived from the same sca the full builder uses, so the swap keeps the tree's size.
 function billSize(kind, sca, rnd){
-  if(kind === 'dead')  return {h:(4.6+rnd()*1.8)*sca, w:2.1*sca, tint:0x8f897c, r:0.42*sca};
+  if(kind === 'dead')  return {h:(4.6+rnd()*1.8)*sca, w:2.1*sca, tint:0x6e6a60, r:0.42*sca};
   if(kind === 'pine')  return {h:(8.6+rnd()*1.6)*sca, w:4.6*sca, tint:0x2f4a24, r:0.30*sca};
   if(kind === 'birch') return {h:(7.0+rnd()*1.6)*sca, w:4.2*sca, tint:0x4a6b2e, r:0.26*sca};
   return {h:(5.0+rnd()*1.2)*sca, w:5.6*sca, tint:0x3b5a2a, r:0.34*sca};
@@ -4281,7 +4306,12 @@ function impVertPatch(sh, A){
       vH = aUV.y;
       // one normal for the whole tree, leaning toward the camera and mostly up, so the
       // two quads of the cross shade the same and there is no seam down the middle
-      vWN = normalize(vec3(_d.x * 0.35, 1.0, _d.z * 0.35));
+      // the trunk sits in the bottom third of the billboard and must NOT be lit like a lawn:
+      // a normal that points up lights the dark bark with the full sky and sun, which is what
+      // turned every far trunk into a pale khaki pole. Low vertices face the camera, high
+      // vertices face up, and the interpolation does the blend.
+      float _upness = 0.15 + 0.85 * smoothstep(0.30, 0.78, aUV.y);
+      vWN = normalize(vec3(_d.x * 0.35, _upness, _d.z * 0.35));
     }`);
 }
 
@@ -4293,6 +4323,10 @@ function impMaterial(key){
     map: A ? A.tex : null, alphaTest: 0.42, transparent: false,
     side: THREE.DoubleSide, depthWrite: true
   });
+  // the scans bake a very dark tree: the trunk lands near black and the canopy is almost
+  // a silhouette, so the atlas gets lifted here rather than at the texture. Colour above 1
+  // is legal and this is the one place it should be used.
+  m.color.setRGB(1.0, 1.0, 1.0);
   m.onBeforeCompile = (sh)=>{
     impVertPatch(sh, A);
     sh.fragmentShader = 'uniform sampler2D uUnused;\nvarying vec2 vAtlas;\nvarying float vH;\nvarying vec3 vWN;\n' +
@@ -4300,7 +4334,15 @@ function impMaterial(key){
         .replace('#include <map_fragment>', `
         {
           vec4 _tx = texture2D(map, vAtlas);
-          diffuseColor.rgb *= _tx.rgb;
+          // 0 = bark, 1 = leaf: green above both other channels
+          float _g = clamp((_tx.g - max(_tx.r, _tx.b)) * 7.0, 0.0, 1.0);
+          // bark is lifted DOWN and warmed: the fir scan's trunk is a neutral grey (measured
+          // 91,90,83), and lifting a grey at all turns it into a pale khaki pole. Leaves are
+          // lifted up and pulled toward the near foliage's green, which measured B 50 against
+          // the far canopy's B 76.
+          vec3 _c = _tx.rgb * mix(0.86, 1.95, _g);
+          _c = mix(_c * vec3(1.04, 0.93, 0.80), _c * vec3(0.74, 1.06, 0.64), _g);
+          diffuseColor.rgb *= _c;
           diffuseColor.a *= _tx.a;
           // foliage is darker where the canopy meets the trunk and pale at the crown:
           // without this a billboard is one flat green rectangle of leaves
@@ -4340,14 +4382,17 @@ function impDepthMaterial(key){
 // season. The tint is the only lever that survives the bake, so red comes down and green
 // and blue stay up: the canopy lands on the same green as the tree line in the meadow.
 const IMP_SPECIES = {
-  fir:       { key:'fir',       h:15.0, w:0.42, tint:0x99edb8, r:0.42 },
-  island1:   { key:'island1',   h: 8.0, w:0.95, tint:0x9ef3be, r:0.38 },
-  jacaranda: { key:'jacaranda', h: 9.0, w:1.15, tint:0x97edb1, r:0.40 },
-  pine_sap:  { key:'pine_sap',  h: 1.9, w:0.62, tint:0x9befb4, r:0.22 },
-  fir_sap:   { key:'fir_sap',   h: 1.4, w:0.80, tint:0x9ef1bc, r:0.20 },
-  bush:      { key:'bush',      h: 1.4, w:0.85, tint:0x9fb87e, r:0.30 },
-  grass1:    { key:'grass1',    h: 1.0, w:0.90, tint:0xa8bd84, r:0.18 },
-  grass2:    { key:'grass2',    h: 0.75, w:0.95, tint:0xe2efbc, r:0.16 }
+  // The tint multiplies the WHOLE billboard, trunk included: a saturated green tint is what
+  // turned the trunk mossy-green instead of bark. These are near-neutral, lifted just enough
+  // to pull the scan's autumn yellow toward the meadow's green.
+  fir:       { key:'fir',       h:15.0, w:0.42, tint:0xc2d2b4, r:0.42 },
+  island1:   { key:'island1',   h: 8.0, w:0.95, tint:0xc6d4b2, r:0.38 },
+  jacaranda: { key:'jacaranda', h: 9.0, w:1.15, tint:0xc0d2ae, r:0.40 },
+  pine_sap:  { key:'pine_sap',  h: 1.9, w:0.62, tint:0xc4d2b0, r:0.22 },
+  fir_sap:   { key:'fir_sap',   h: 1.4, w:0.80, tint:0xc6d2b6, r:0.20 },
+  bush:      { key:'bush',      h: 1.4, w:0.85, tint:0xb8c49a, r:0.30 },
+  grass1:    { key:'grass1',    h: 1.0, w:0.90, tint:0xbcc694, r:0.18 },
+  grass2:    { key:'grass2',    h: 0.75, w:0.95, tint:0xd8e2bc, r:0.16 }
 };
 function pickTreeSpecies(kind, rnd){
   const r = rnd();
@@ -4791,45 +4836,145 @@ function grassFieldStep(px, pz){
 
 
 // ---------- the character ----------
-// Built from the parts a silhouette needs: head, neck, shoulders wider than hips,
-// upper arm + forearm, thigh + shin, boots. No face, no fingers.
+// A hunter at 1.80 m, built from real pieces: a shaped skull with a face, jointed limbs
+// with rounded muscle rather than tubes, and cloth that has a texture instead of a flat
+// colour. Bone lengths are fixed by the animation and the two-bone arm solve below, so
+// every joint keeps its old position and only the skin changed.
 const CHR = { root:null, phase:0, walk:0, t:0, freeze:null, aim:0, aimTarget:0 };
 
-function _mat(hex){ return new THREE.MeshStandardMaterial({color:hex, flatShading:true, roughness:0.86, metalness:0.0}); }
+// ---- procedural cloth, leather and skin: no image files, everything drawn once ----
+function _cvTex(w, h, draw){
+  const cv = document.createElement('canvas'); cv.width=w; cv.height=h;
+  const c = cv.getContext('2d');
+  let seed = 987654321;
+  const rnd = ()=>{ seed=(seed*1664525+1013904223)&0x7fffffff; return seed/0x7fffffff; };
+  draw(c, w, h, rnd);
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  // the canvas holds sRGB colour, like every other texture in the game: without this the
+  // renderer treats a dark olive as linear data and the whole figure comes out pale
+  t.encoding = THREE.sRGBEncoding;
+  t.anisotropy = 4;
+  return t;
+}
+// woven cloth: a twill hatch, mottled dye, and soft creases so a sleeve is not one tone
+function _clothTex(base, dark, light, creases){
+  return _cvTex(256, 256, (c,w,h,rnd)=>{
+    c.fillStyle=base; c.fillRect(0,0,w,h);
+    for(let i=-h;i<w;i+=3){
+      c.globalAlpha=0.09; c.strokeStyle=(i%6===0)?light:dark; c.lineWidth=1;
+      c.beginPath(); c.moveTo(i,0); c.lineTo(i+h,h); c.stroke();
+    }
+    for(let i=0;i<320;i++){
+      const x=rnd()*w, y=rnd()*h, r=0.8+rnd()*10;
+      c.globalAlpha=0.04+rnd()*0.07; c.fillStyle= rnd()<0.55? dark : light;
+      c.beginPath(); c.arc(x,y,r,0,7); c.fill();
+    }
+    for(let i=0;i<(creases||8);i++){
+      const y=rnd()*h;
+      c.globalAlpha=0.10+rnd()*0.12; c.strokeStyle=dark; c.lineWidth=1+rnd()*2.2;
+      c.beginPath(); c.moveTo(0,y);
+      for(let x=0;x<=w;x+=14) c.lineTo(x, y+Math.sin(x*0.07+i*1.7)*3.5);
+      c.stroke();
+    }
+    c.globalAlpha=1;
+  });
+}
+// leather: pores, scuffs, a darker edge
+function _leatherTex(base, dark){
+  return _cvTex(128,128,(c,w,h,rnd)=>{
+    c.fillStyle=base; c.fillRect(0,0,w,h);
+    for(let i=0;i<900;i++){
+      const x=rnd()*w,y=rnd()*h,r=0.4+rnd()*1.6;
+      c.globalAlpha=0.06+rnd()*0.14; c.fillStyle= rnd()<0.6? dark : '#ffffff';
+      c.beginPath(); c.arc(x,y,r,0,7); c.fill();
+    }
+    for(let i=0;i<26;i++){                     // scuffs
+      c.globalAlpha=0.08+rnd()*0.10; c.strokeStyle=dark; c.lineWidth=0.7+rnd();
+      const x=rnd()*w, y=rnd()*h;
+      c.beginPath(); c.moveTo(x,y); c.lineTo(x+(rnd()-0.5)*22, y+(rnd()-0.5)*22); c.stroke();
+    }
+    c.globalAlpha=1;
+  });
+}
+// skin: warm base with a little unevenness, so the face is not a plastic ball
+function _skinTex(base, shade){
+  return _cvTex(128,128,(c,w,h,rnd)=>{
+    c.fillStyle=base; c.fillRect(0,0,w,h);
+    for(let i=0;i<420;i++){
+      const x=rnd()*w,y=rnd()*h,r=1+rnd()*7;
+      c.globalAlpha=0.03+rnd()*0.06; c.fillStyle= rnd()<0.5? shade : '#ffffff';
+      c.beginPath(); c.arc(x,y,r,0,7); c.fill();
+    }
+    c.globalAlpha=1;
+  });
+}
+// hair: strands, not a helmet
+function _hairTex(base, hi){
+  return _cvTex(128,128,(c,w,h,rnd)=>{
+    c.fillStyle=base; c.fillRect(0,0,w,h);
+    for(let i=0;i<520;i++){
+      const x=rnd()*w, y=rnd()*h, len=5+rnd()*20;
+      c.globalAlpha=0.10+rnd()*0.22; c.strokeStyle= rnd()<0.75? hi : '#000000';
+      c.lineWidth=0.6+rnd()*0.8;
+      c.beginPath(); c.moveTo(x,y); c.lineTo(x+(rnd()-0.5)*5, y+len); c.stroke();
+    }
+    c.globalAlpha=1;
+  });
+}
 
 function buildCharacter(){
-  const M = {
-    coat:  _mat(0x5d6a48),
-    coat2: _mat(0x46523a),
-    coat3: _mat(0x6d7a55),
-    pants: _mat(0x39422e),
-    skin:  _mat(0xb08a67),
-    skin2: _mat(0xc39a75),
-    glove: _mat(0x3b2f24),
-    hair:  _mat(0x2e2419),
-    boot:  _mat(0x2b2620),
-    metal: _mat(0x33383c),
-    wood:  _mat(0x5a3b23),
-    strap: _mat(0x6a5636)
+  const T = {
+    coat:  _clothTex('#5b6a4a', '#2f3a26', '#8a9a72', 10),
+    coat2: _clothTex('#45523a', '#242d1c', '#6f7d58', 8),
+    pants: _clothTex('#3b4433', '#1f2519', '#5d6a4c', 12),
+    shirt: _clothTex('#7d7a63', '#46452f', '#a9a68c', 6),
+    leather:_leatherTex('#3a2f24', '#15100b'),
+    skin:  _skinTex('#b98d68', '#8a6244'),
+    hair:  _hairTex('#241a12', '#5a4530')
   };
-  function box(w,h,d,mat,x,y,z,parent){
-    const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
-    m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=false;
-    parent.add(m); return m;
+  const std = (o)=> new THREE.MeshStandardMaterial(Object.assign({roughness:0.88, metalness:0.0}, o));
+  const M = {
+    coat:  std({map:T.coat,  color:0xffffff, roughness:0.92}),
+    coat2: std({map:T.coat2, color:0xffffff, roughness:0.94}),
+    pants: std({map:T.pants, color:0xffffff, roughness:0.95}),
+    shirt: std({map:T.shirt, color:0xffffff, roughness:0.90}),
+    skin:  std({map:T.skin,  color:0xffffff, roughness:0.72}),
+    hair:  std({map:T.hair,  color:0xffffff, roughness:0.85}),
+    glove: std({map:T.leather, color:0x8a7a66, roughness:0.80}),
+    boot:  std({map:T.leather, color:0x9a8a74, roughness:0.78}),
+    strap: std({map:T.leather, color:0xb0a08a, roughness:0.82}),
+    metal: std({color:0x33383c, roughness:0.55, metalness:0.55}),
+    wood:  std({color:0x5a3b23, roughness:0.75}),
+    eyeW:  std({color:0xe8e4dc, roughness:0.4}),
+    eyeD:  std({color:0x241a12, roughness:0.3})
+  };
+  const mesh=(g,m,parent,x,y,z)=>{
+    const o=new THREE.Mesh(g,m);
+    o.position.set(x||0,y||0,z||0);
+    o.castShadow=true; o.receiveShadow=true;
+    parent.add(o); return o;
+  };
+  function box(w,h,d,mat,x,y,z,parent){ return mesh(new THREE.BoxGeometry(w,h,d), mat, parent, x,y,z); }
+  function cyl(rt,rb,h,seg,mat,x,y,z,parent){ return mesh(new THREE.CylinderGeometry(rt,rb,h,seg,1,false), mat, parent, x,y,z); }
+  // a rounded limb segment whose TOP sits at the parent's origin and which runs DOWN
+  function limb(r, len, mat, parent, x, y, z){
+    const g=new THREE.CapsuleGeometry(r, Math.max(0.02, len-2*r), 4, 12);
+    const o=mesh(g, mat, parent, x||0, (y===undefined? -len*0.5 : y), z||0);
+    return o;
   }
-  function cyl(rt,rb,h,seg,mat,x,y,z,parent){
-    const m=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg,1,false), mat);
-    m.position.set(x,y,z); m.castShadow=true;
-    parent.add(m); return m;
+  function ball(r, mat, parent, x,y,z, sx,sy,sz){
+    const o=mesh(new THREE.SphereGeometry(r, 14, 10), mat, parent, x,y,z);
+    if(sx||sy||sz) o.scale.set(sx||1, sy||1, sz||1);
+    return o;
   }
+
   const root = new THREE.Group();
-  const body = new THREE.Group();       // bob goes here so the feet stay on the ground plane
+  const body = new THREE.Group();
   root.add(body);
 
-  // soft contact shadow under him, same trick the props use, so he is planted even
-  // when the sun is behind him and his real shadow falls out of sight
   const decal = new THREE.Mesh(
-    new THREE.CircleGeometry(0.46, 12),
+    new THREE.CircleGeometry(0.46, 14),
     new THREE.MeshBasicMaterial({color:0x1d2a16, transparent:true, opacity:0.30, depthWrite:false})
   );
   decal.rotation.x = -Math.PI/2;
@@ -4837,112 +4982,149 @@ function buildCharacter(){
   root.add(decal);
   CHR.decal = decal;
 
-  // hips at 0.94 m: the whole figure is 1.72 m tall
+  // ---- hips and pelvis
   const hips = new THREE.Group(); hips.position.y = 0.88; body.add(hips);
-  box(0.30, 0.20, 0.22, M.pants, 0, 0.01, 0, hips);
+  const pelvis = ball(0.155, M.pants, hips, 0, 0.01, 0, 1.0, 0.72, 0.72);
+  box(0.29, 0.10, 0.20, M.pants, 0, -0.055, 0, hips);         // seat of the trousers
+  box(0.30, 0.045, 0.215, M.strap, 0, 0.085, 0, hips);        // belt
+  box(0.045, 0.055, 0.022, M.metal, 0, 0.085, -0.112, hips);  // buckle
+  box(0.16, 0.03, 0.02, M.coat2, 0, 0.02, -0.118, hips);      // fly seam
 
+  // ---- chest: a tapered torso with a jacket over a shirt
   const chest = new THREE.Group(); chest.position.y = 0.10; hips.add(chest);
-  // a rounded torso, not a crate: elliptical cross-section, widest at the shoulders
-  const torso = cyl(0.150, 0.140, 0.30, 10, M.coat, 0, 0.11, 0, chest);
-  torso.scale.z = 0.66;
-  const ribcage = cyl(0.232, 0.150, 0.36, 10, M.coat, 0, 0.41, 0, chest);
-  ribcage.scale.z = 0.64;
-  // deltoid mass over each shoulder, so the arm grows out of a shoulder instead of a slab
+  const waist = cyl(0.150, 0.145, 0.22, 14, M.coat, 0, 0.06, 0, chest);
+  waist.scale.z = 0.68;
+  const ribcage = cyl(0.225, 0.152, 0.36, 14, M.coat, 0, 0.40, 0, chest);
+  ribcage.scale.z = 0.66;
+  // shirt showing at the collar opening
+  const shirtV = box(0.048, 0.11, 0.028, M.shirt, 0, 0.505, -0.134, chest);
+  shirtV.rotation.x = -0.06;
+  // deltoids
   for(const side of [-1,1]){
-    const d = new THREE.Mesh(new THREE.SphereGeometry(0.092, 8, 6), M.coat);
-    d.position.set(side*0.205, 0.50, 0); d.scale.set(1.0, 0.85, 0.95);
-    d.castShadow = true; chest.add(d);
+    ball(0.108, M.coat, chest, side*0.210, 0.495, 0, 1.0, 0.90, 1.0);
   }
-  // jacket: collar, front opening, two pockets
-  const collar = cyl(0.088, 0.115, 0.10, 10, M.coat2, 0, 0.60, 0, chest);
-  collar.scale.z = 0.82;
-  const lapelL = box(0.055, 0.20, 0.03, M.coat2, -0.045, 0.47, -0.135, chest);
-  lapelL.rotation.z = 0.13;
-  const lapelR = box(0.055, 0.20, 0.03, M.coat2,  0.045, 0.47, -0.135, chest);
-  lapelR.rotation.z = -0.13;
-  box(0.028, 0.42, 0.02, M.coat3, 0, 0.30, -0.140, chest);   // the zip line
-  box(0.10, 0.075, 0.025, M.coat2, -0.115, 0.16, -0.125, chest); // pocket flaps
-  box(0.10, 0.075, 0.025, M.coat2,  0.115, 0.16, -0.125, chest);
-  box(0.325, 0.075, 0.235, M.strap, 0, 0.245, 0, chest);     // belt
-  box(0.26, 0.30, 0.14, M.strap, 0, 0.36, 0.185, chest);     // small pack on the back
+  // collar and jacket front
+  const collar = cyl(0.092, 0.120, 0.10, 12, M.coat2, 0, 0.605, 0, chest);
+  collar.scale.z = 0.84;
+  const lapelL = box(0.062, 0.215, 0.028, M.coat2, -0.048, 0.46, -0.136, chest); lapelL.rotation.z = 0.12;
+  const lapelR = box(0.062, 0.215, 0.028, M.coat2,  0.048, 0.46, -0.136, chest); lapelR.rotation.z = -0.12;
+  box(0.022, 0.40, 0.018, M.coat2, 0, 0.30, -0.142, chest);    // zip placket
+  // chest pockets with flaps
+  for(const side of [-1,1]){
+    box(0.095, 0.085, 0.022, M.coat2, side*0.115, 0.17, -0.128, chest);
+    box(0.100, 0.026, 0.028, M.coat2, side*0.115, 0.222, -0.128, chest);
+  }
+  // shoulder seams, so the sleeve is not glued on
+  for(const side of [-1,1]) box(0.02, 0.30, 0.16, M.coat2, side*0.205, 0.36, 0, chest);
+  // pack on the back, with a bedroll strapped across it
+  const pack = box(0.255, 0.30, 0.145, M.coat2, 0, 0.34, 0.190, chest);
+  box(0.235, 0.075, 0.055, M.strap, 0, 0.50, 0.20, chest);
+  const roll = cyl(0.062, 0.062, 0.30, 10, M.strap, 0, 0.16, 0.215, chest);
+  roll.rotation.z = Math.PI/2;
+  for(const side of [-1,1]){                                  // shoulder straps
+    const st = box(0.045, 0.34, 0.028, M.strap, side*0.115, 0.40, -0.128, chest);
+    st.rotation.x = -0.10;
+  }
 
+  // ---- neck and head
   const neck = new THREE.Group(); neck.position.y = 0.55; chest.add(neck);
-  cyl(0.055, 0.068, 0.09, 8, M.skin, 0, 0.02, 0, neck);
-  const head = new THREE.Group(); head.position.y = 0.13; neck.add(head);
-  const skull = box(0.168, 0.185, 0.180, M.skin, 0, 0.02, 0, head);
-  skull.geometry.translate(0,0,0);
-  box(0.135, 0.085, 0.160, M.skin, 0, -0.075, -0.008, head);   // jaw, narrower than the skull
-  box(0.150, 0.140, 0.030, M.skin2, 0, 0.005, -0.092, head);   // face plane, catches the light
-  box(0.155, 0.022, 0.030, M.skin,  0, 0.062, -0.090, head);   // brow
-  box(0.032, 0.055, 0.040, M.skin2, 0, 0.005, -0.108, head);   // nose
-  box(0.024, 0.014, 0.012, M.hair, -0.042, 0.030, -0.104, head); // eyes
-  box(0.024, 0.014, 0.012, M.hair,  0.042, 0.030, -0.104, head);
-  box(0.020, 0.045, 0.030, M.skin, -0.090, 0.010, 0.005, head); // ears
-  box(0.020, 0.045, 0.030, M.skin,  0.090, 0.010, 0.005, head);
-  box(0.176, 0.045, 0.186, M.hair, 0, 0.100, 0.004, head);      // hair under the cap
-  const capTop = cyl(0.092, 0.098, 0.070, 10, M.coat2, 0, 0.145, 0.004, head);
-  capTop.scale.z = 1.04;
-  box(0.178, 0.022, 0.088, M.coat2, 0, 0.112, -0.126, head);    // cap brim
+  cyl(0.056, 0.070, 0.10, 12, M.skin, 0, 0.03, 0, neck);
+  const head = new THREE.Group(); head.position.y = 0.135; neck.add(head);
+  // skull: a sphere, taller than wide and a little deeper than wide, with a jaw under it
+  const skull = ball(0.098, M.skin, head, 0, 0.022, 0, 1.0, 1.10, 1.04);
+  const jaw = ball(0.078, M.skin, head, 0, -0.055, -0.012, 0.95, 0.78, 0.98);
+  const chin = ball(0.045, M.skin, head, 0, -0.082, -0.052, 1.1, 0.8, 0.9);
+  // brow ridge and cheekbones
+  box(0.132, 0.026, 0.030, M.skin, 0, 0.055, -0.082, head).rotation.x = -0.12;
+  for(const side of [-1,1]) ball(0.030, M.skin, head, side*0.052, -0.012, -0.070, 1.0, 0.7, 0.8);
+  // eyes: socket shadow, white, iris
+  for(const side of [-1,1]){
+    ball(0.017, M.skin, head, side*0.037, 0.022, -0.082, 1.0, 0.72, 0.45);     // socket
+    const w = ball(0.0115, M.eyeW, head, side*0.037, 0.022, -0.092, 1.0, 0.80, 0.55);
+    ball(0.0060, M.eyeD, head, side*0.037, 0.022, -0.099, 1.0, 1.0, 0.55);
+    // brow hair
+    const br = box(0.042, 0.010, 0.013, M.hair, side*0.042, 0.046, -0.090, head);
+    br.rotation.z = side*0.12;
+  }
+  // nose: bridge and tip
+  const bridge = box(0.026, 0.058, 0.030, M.skin, 0, 0.008, -0.088, head); bridge.rotation.x = 0.10;
+  ball(0.021, M.skin, head, 0, -0.020, -0.100, 1.0, 0.9, 1.0);
+  // mouth and a little stubble shadow
+  box(0.046, 0.010, 0.012, new THREE.MeshStandardMaterial({color:0x6b4436, roughness:0.85}), 0, -0.048, -0.093, head);
+  box(0.062, 0.030, 0.016, new THREE.MeshStandardMaterial({color:0x8a6244, roughness:0.95, transparent:true, opacity:0.55}), 0, -0.070, -0.086, head);
+  // ears
+  for(const side of [-1,1]) ball(0.026, M.skin, head, side*0.098, 0.010, 0.004, 0.55, 1.0, 0.85);
+  // hair over the back and sides of the skull
+  const hair = mesh(new THREE.SphereGeometry(0.104, 16, 12, 0, Math.PI*2, 0, Math.PI*0.62), M.hair, head, 0, 0.020, 0.006);
+  hair.scale.set(1.02, 1.12, 1.06);
+  const hairBack = ball(0.092, M.hair, head, 0, 0.010, 0.030, 1.0, 1.0, 0.9);
+  // cap: crown and brim
+  const crown = mesh(new THREE.SphereGeometry(0.101, 16, 10, 0, Math.PI*2, 0, Math.PI*0.50), M.coat2, head, 0, 0.058, 0.004);
+  crown.scale.set(1.03, 0.86, 1.06);
+  const brim = box(0.176, 0.016, 0.072, M.coat2, 0, 0.068, -0.112, head);
+  brim.rotation.x = -0.16;
 
-  // arms: shoulder pivot at the top of the chest
+  // ---- arms: shoulder pivot at the top of the chest, elbow 0.30 below it
   const arms = {};
-  for(const side of [-1, 1]){                          // -1 = left, +1 = right
+  for(const side of [-1, 1]){
     const sh = new THREE.Group();
     sh.position.set(side*0.240, 0.45, 0);
     chest.add(sh);
-    cyl(0.058, 0.064, 0.30, 8, M.coat, 0, -0.15, 0, sh);
+    // the sleeve runs UP into the deltoid and DOWN past the elbow: two capsules that
+    // only touch read as separate pieces at gameplay distance
+    limb(0.064, 0.35, M.coat, sh, 0, -0.125, 0);                // upper arm, +0.05 into the shoulder
     const el = new THREE.Group(); el.position.y = -0.30; sh.add(el);
-    cyl(0.048, 0.054, 0.28, 8, M.coat, 0, -0.14, 0, el);
-    cyl(0.056, 0.050, 0.055, 8, M.coat2, 0, -0.265, 0, el);  // cuff
-    box(0.082, 0.095, 0.072, M.glove, 0, -0.322, 0, el);      // gloved hand
-    box(0.030, 0.045, 0.060, M.glove, -0.048, -0.300, -0.012, el); // thumb
-    arms[side<0?'l':'r'] = {sh:sh, el:el};
+    ball(0.058, M.coat, el, 0, 0.004, 0);                        // elbow
+    limb(0.053, 0.33, M.coat, el, 0, -0.125, 0);                 // forearm, +0.04 above the joint
+    cyl(0.055, 0.049, 0.050, 12, M.coat2, 0, -0.262, 0, el);     // cuff
+    // hand: a rounded mitt with a thumb, not a brick
+    const hand = ball(0.048, M.glove, el, 0, -0.312, -0.006, 0.85, 1.05, 1.15);
+    ball(0.020, M.glove, el, side*-0.038, -0.298, -0.020, 0.9, 1.0, 0.9);
+    arms[side<0?'l':'r'] = {sh:sh, el:el, hand:hand};
   }
 
-  // legs
+  // ---- legs: hip pivot, knee 0.40 down, ankle 0.36 below that
   const legs = {};
   for(const side of [-1, 1]){
     const hp = new THREE.Group();
     hp.position.set(side*0.105, -0.04, 0);
     hips.add(hp);
-    cyl(0.092, 0.102, 0.40, 8, M.pants, 0, -0.20, 0, hp);
+    ball(0.104, M.pants, hp, 0, 0.01, 0);                        // hip, buried in the pelvis
+    limb(0.101, 0.45, M.pants, hp, 0, -0.175, 0);                // thigh, +0.05 into the hip
     const kn = new THREE.Group(); kn.position.y = -0.40; hp.add(kn);
-    const knee = new THREE.Mesh(new THREE.SphereGeometry(0.072, 8, 6), M.pants);
-    knee.position.y = 0.0; knee.castShadow = true; kn.add(knee);
-    cyl(0.068, 0.082, 0.36, 8, M.pants, 0, -0.18, 0, kn);
+    ball(0.078, M.pants, kn, 0, 0.005, 0);
+    box(0.09, 0.09, 0.03, M.coat2, 0, -0.02, -0.068, kn);        // knee patch
+    limb(0.076, 0.41, M.pants, kn, 0, -0.155, 0);                // shin, +0.05 above the knee
     const ft = new THREE.Group(); ft.position.y = -0.36; kn.add(ft);
-    box(0.112, 0.075, 0.215, M.boot, 0, -0.020, -0.040, ft);       // boot upper
-    box(0.118, 0.030, 0.265, M.boot, 0, -0.062, -0.052, ft);       // sole
-    box(0.104, 0.048, 0.070, M.boot, 0, -0.028, -0.150, ft);       // toe cap
+    // boot: shaft, foot, sole, toe cap and laces
+    cyl(0.082, 0.088, 0.13, 12, M.boot, 0, 0.035, 0, ft);
+    box(0.105, 0.075, 0.205, M.boot, 0, -0.030, -0.045, ft);
+    box(0.112, 0.028, 0.255, new THREE.MeshStandardMaterial({color:0x241f19, roughness:0.9}), 0, -0.070, -0.055, ft);
+    box(0.098, 0.048, 0.062, M.boot, 0, -0.038, -0.150, ft);
+    for(let i=0;i<3;i++) box(0.070, 0.008, 0.010, M.strap, 0, -0.010+i*0.020, -0.108, ft);
     legs[side<0?'l':'r'] = {hip:hp, knee:kn, foot:ft};
   }
 
-  // the rifle: carried across the body, barrel forward and slightly down
+  // ---- the rifle
   const rifle = new THREE.Group();
   rifle.position.set(0.055, 0.09, -0.30);
   rifle.rotation.set(-0.13, 0.34, 0.10);
   chest.add(rifle);
-  box(0.055, 0.085, 0.28, M.wood, 0, -0.02, 0.20, rifle);      // stock
-  box(0.065, 0.10, 0.34, M.metal, 0, 0.00, -0.04, rifle);      // receiver
-  const barrel = cyl(0.021, 0.021, 0.56, 6, M.metal, 0, 0.02, -0.48, rifle);
+  box(0.055, 0.085, 0.28, M.wood, 0, -0.02, 0.20, rifle);
+  box(0.065, 0.10, 0.34, M.metal, 0, 0.00, -0.04, rifle);
+  const barrel = cyl(0.021, 0.021, 0.56, 8, M.metal, 0, 0.02, -0.48, rifle);
   barrel.rotation.x = Math.PI/2;
-  box(0.045, 0.13, 0.07, M.metal, 0, -0.09, 0.02, rifle);      // magazine
-  const scope = cyl(0.028, 0.028, 0.20, 6, M.metal, 0, 0.10, -0.06, rifle);
+  box(0.045, 0.13, 0.07, M.metal, 0, -0.09, 0.02, rifle);
+  const scope = cyl(0.028, 0.028, 0.20, 8, M.metal, 0, 0.10, -0.06, rifle);
   scope.rotation.x = Math.PI/2;
-  box(0.03, 0.05, 0.06, M.metal, 0, 0.06, 0.02, rifle);        // scope mount
+  box(0.03, 0.05, 0.06, M.metal, 0, 0.06, 0.02, rifle);
 
-  // resting pose: both hands on the rifle
-  arms.r.sh.rotation.set(0,0,0);
-  arms.r.el.rotation.set(0,0,0);
-  arms.l.sh.rotation.set(0,0,0);
-  arms.l.el.rotation.set(0,0,0);
+  arms.r.sh.rotation.set(0,0,0); arms.r.el.rotation.set(0,0,0);
+  arms.l.sh.rotation.set(0,0,0); arms.l.el.rotation.set(0,0,0);
 
   CHR.root = root; CHR.body = body; CHR.hips = hips; CHR.chest = chest;
   CHR.head = head; CHR.arms = arms; CHR.legs = legs; CHR.rifle = rifle;
-  CHR.rest = {
-    r:{sh:[0,0,0], el:[0,0,0]},
-    l:{sh:[0,0,0], el:[0,0,0]}
-  };
+  CHR.rest = { r:{sh:[0,0,0], el:[0,0,0]}, l:{sh:[0,0,0], el:[0,0,0]} };
   scene.add(root);
   return root;
 }
@@ -7344,6 +7526,8 @@ function postRender(){
   if(!POST.rt){ renderer.render(scene, camera); return; }
   renderer.setRenderTarget(POST.rt);
   renderer.render(scene, camera);
+  // the counts belong to the scene pass, not to the full-screen quad that follows it
+  window.__perfScene = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
   renderer.setRenderTarget(null);
   POST.quad.material.uniforms.tDiffuse.value = POST.rt.texture;
   POST.quad.material.uniforms.uDesat.value = POST.k;
@@ -8316,7 +8500,10 @@ function bootTextures(){
   if(!keys.length) return;
   let left = keys.length;
   for(const k of keys){
-    TEX[k] = imgTex(TEXSRC[k], /_diff$/.test(k));
+    // every file-backed COLOUR map is sRGB. `_diff` was the only pattern that got it, which
+    // left the three floor decals (leaf litter, forest floor, moss overlay) in linear space,
+    // so they drew far brighter than the floor they sit on.
+    TEX[k] = imgTex(TEXSRC[k], /_diff$/.test(k) || /^decal_/.test(k));
     const t = TEX[k];
     let done = false;
     const fire = () => { if(done) return; done = true; if(--left === 0) applySurfaces(); };
@@ -8633,12 +8820,34 @@ if(typeof postInit==='function') postInit();
 const clock = new THREE.Clock();
 let frames=0, fpsAcc=0, fps=0, fpsSamples=[], slowTime=0, quality=2;
 const hud=document.getElementById('hud');
+
+// ---------- frame-time readout ----------
+let perfEl = null, perfOn = false, perfTap = 0, perfTapT = 0;
+function perfShow(on){
+  perfOn = !!on;
+  if(perfOn && !perfEl){
+    perfEl = document.createElement('div');
+    perfEl.id = 'perf';
+    perfEl.style.cssText = 'position:fixed;left:8px;top:44px;z-index:30;font:700 10px/1.5 ui-monospace,monospace;'+
+      'color:#e8f4dc;background:rgba(10,18,12,.58);padding:4px 6px;border-radius:4px;'+
+      'pointer-events:none;white-space:pre;letter-spacing:.2px';
+    document.body.appendChild(perfEl);
+  }
+  if(perfEl) perfEl.style.display = perfOn ? 'block' : 'none';
+}
+if(/[?#&]fps/.test(location.href)) perfShow(true);
+window.__perfShow = perfShow;
+
+// one sweep of the static scene for materials that ask for vertex colours they never got
+if(typeof ensureVertexColour === 'function') ensureVertexColour(scene);
+
 const loadEl=document.getElementById('load');
 const fpsEl=null;          // no debug counter in the build
 let showFps=false;
 let showHud=false;
 window.addEventListener('keydown', e=>{ if(e.code==='KeyF'){ showHud=!showHud; hud.style.display=showHud?'block':'none'; } });
 
+let _vcTick = 0, _vcChunks = -1;
 function tick(){
  try{
   // a 0.05 cap means anything under 20 fps plays in slow motion: reloads, the death
@@ -8663,6 +8872,12 @@ function tick(){
   if(typeof huntUpdate==='function') huntUpdate(dt);
   if(typeof survivalUpdate==='function') survivalUpdate(dt);
   World.update(player.x, player.z);
+  // anything added after a chunk was built escaped the first sweep: re-run over the scene
+  // every two seconds. Already-fixed geometry is skipped, so this is a walk, not a rebuild.
+  if((World.chunks.size !== _vcChunks || (++_vcTick % 300) === 0) && typeof ensureVertexColour === 'function'){
+    _vcChunks = World.chunks.size;
+    ensureVertexColour(scene);
+  }
   if(typeof grassFieldStep==='function') grassFieldStep(player.x, player.z);
   if(typeof LEAF_PLAYER!=='undefined') LEAF_PLAYER.value.set(player.x, player.y+1.0, player.z);
   if(loadEl && World.chunks.size >= 18 && loadEl.style.opacity !== '0'){
@@ -8677,11 +8892,20 @@ function tick(){
   sun.target.updateMatrixWorld();
   if(typeof postRender==='function') postRender(); else renderer.render(scene, camera);
 
+  // ---- frame time, for a real phone: off by default, add #fps to the address or tap
+  // CREDITS five times. The same numbers are on window.__perf for a driver to read.
   frames++; fpsAcc += dt;
   if(fpsAcc >= 0.5){
     fps = frames/fpsAcc; frames=0; fpsAcc=0;
     fpsSamples.push(fps); if(fpsSamples.length>8) fpsSamples.shift();
     if(fpsEl && showFps) fpsEl.textContent = fps.toFixed(0)+' fps';
+    const _sc = window.__perfScene || {calls:0, tris:0};
+    window.__perf = { fps:+fps.toFixed(1), ms:+(1000/Math.max(fps,0.01)).toFixed(1),
+                      calls:_sc.calls, tris:_sc.tris,
+                      frames:((window.__perf&&window.__perf.frames)||0)+1 };
+    if(perfEl && perfOn) perfEl.textContent =
+      fps.toFixed(0)+' fps   '+window.__perf.ms.toFixed(1)+' ms\n'+
+      _sc.calls+' draws   '+(Math.round(_sc.tris/100)/10).toFixed(1)+'k tris';
 
     // adaptive resolution: drop pixel ratio if we are consistently slow
     if(fps < 30 && quality>0){
@@ -8833,3 +9057,15 @@ window.render_game_to_text = function(){
 Object.defineProperty(window.game, 'player', { configurable:true, get(){
   return {x:player.x, y:player.y, z:player.z, yaw:player.yaw, pitch:player.pitch};
 } });
+
+// five quick taps on CREDITS toggles the frame-time readout
+(function(){
+  const b = document.getElementById('creditsBtn') || document.getElementById('credits') || null;
+  if(!b) return;
+  b.addEventListener('pointerdown', ()=>{
+    const n = performance.now();
+    if(n - perfTapT > 900) perfTap = 0;
+    perfTapT = n;
+    if(++perfTap >= 5){ perfTap = 0; perfShow(!perfOn); }
+  });
+})();
