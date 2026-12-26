@@ -3266,12 +3266,15 @@ function addBacklight(m, amount, power){
     sh.uniforms.uSunDir = { value: SUN_DIR };
     sh.uniforms.uBack = { value: amount };
     sh.uniforms.uPow = { value: power || 2.2 };
-    sh.vertexShader = 'varying vec3 vLeafW;\n' + sh.vertexShader.replace(
+    sh.vertexShader = 'varying vec3 vLeafW;\nvarying vec3 vLeafN;\n' + sh.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
        vec4 _lw = vec4(transformed, 1.0);
        #ifdef USE_INSTANCING
          _lw = instanceMatrix * _lw;
+         vLeafN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+       #else
+         vLeafN = normalize(mat3(modelMatrix) * normal);
        #endif
        vLeafW = (modelMatrix * _lw).xyz;`);
     sh.fragmentShader = 'uniform vec3 uSunDir;\nuniform float uBack;\nuniform float uPow;\nvarying vec3 vLeafW;\n' + sh.fragmentShader.replace(
@@ -3279,16 +3282,25 @@ function addBacklight(m, amount, power){
       `#include <dithering_fragment>
        vec3 _lv = normalize(vLeafW - cameraPosition);
        float _lb = pow(max(dot(_lv, uSunDir), 0.0), uPow);
-       gl_FragColor.rgb += diffuseColor.rgb * uBack * _lb;`);
+       gl_FragColor.rgb += diffuseColor.rgb * uBack * _lb;
+       // cards facing the sun read brighter than cards edge on: without this every clump in
+       // the canopy is the same dark green and the tree is a flat silhouette
+       float _nl = abs(dot(normalize(vLeafN), uSunDir));
+       gl_FragColor.rgb *= 0.70 + 0.62 * _nl;`);
   };
   return m;
 }
 
 function makeLeafTexture(kind){
-  const S = 128, cv = document.createElement('canvas');
+  // 128 was far too coarse for how close the camera gets: one card covered two metres with
+  // 128 pixels, so every leaf edge was a stair step and the canopy read as flat stickers.
+  // The shapes are still drawn in a 128-unit space, then scaled up four times.
+  const S = 512, cv = document.createElement('canvas');
   cv.width = cv.height = S;
   const c = cv.getContext('2d');
   c.clearRect(0, 0, S, S);
+  c.scale(S/128, S/128);
+  try{ c.filter = 'blur(0.55px)'; }catch(e){}
   const rnd = mulberry32(kind === 'pine' ? 991 : 733);
   if(kind === 'pine'){
     // a dense needle spray: thick fan of needles off a spine, so the quad stays
@@ -3355,11 +3367,11 @@ const LEAF_TEX_PINE  = makeLeafTexture('pine');
 
 function makeLeafMaterial(tex){
   const m = new THREE.MeshLambertMaterial({
-    map: tex, alphaTest: 0.38, transparent: false,
+    map: tex, alphaTest: 0.26, transparent: false,
     side: THREE.DoubleSide, depthWrite: true,
     // a backlit card has no sun on its face and used to go to pure black in front of
     // the camera: a small self-lit floor keeps foliage green in silhouette
-    emissive: 0x2a3a20, emissiveIntensity: 1.0
+    emissive: 0x161d12, emissiveIntensity: 1.0
   });
   m.onBeforeCompile = (sh)=>{
     sh.uniforms.uTime = LEAF_U;
@@ -6515,6 +6527,10 @@ function updateBeasts(dt){
         a.clipDeath = true;
         const d = a.clips.death;
         if(d && a.animator.clips[d]){ a.animator.play(d, { loop:false, clamp:true }); a.clip = d; }
+        // a rig with no death clip kept playing whatever it was doing, which is why a killed
+        // boar still galloped on the spot: nothing moves a dead animal's position, so this is
+        // the animation alone and stopping it is the whole fix.
+        else if(a.animator && a.animator.stopAll) a.animator.stopAll();
       }
       if(a.dead > 90) a.group.visible = false;
       continue;
@@ -6662,7 +6678,12 @@ function beastRayHit(origin, dir, maxDist){
 
 function beastTakeHit(a, point){
   if(!a || !a.alive) return false;
-  a.hp -= 1;
+  // a hit at close range kills. The owner's read of the game was that he shot animals and
+  // they walked away: a boar has 2 hit points, so a single tap at five metres left it alive
+  // and moving, which reads as a broken gun rather than a tough animal. Inside 25 m the hit
+  // is lethal; past that the hit points still apply, so a long shot can wound.
+  const _dist = (typeof player!=='undefined') ? Math.hypot(a.x-player.x, a.z-player.z) : 999;
+  if(_dist <= 25) a.hp = 0; else a.hp -= 1;
   a.lastHurt = BEAST.t;
   if(a.hp <= 0){
     a.hp = 0; a.alive = false; a.dead = 0; a.state = 'dead'; a.target = null;
@@ -6690,9 +6711,12 @@ function blobTexture(){
   const S=64, cv=document.createElement('canvas'); cv.width=cv.height=S;
   const c=cv.getContext('2d');
   const g=c.createRadialGradient(S/2,S/2,1,S/2,S/2,S/2);
-  g.addColorStop(0.00,'rgba(255,255,255,0.85)');
-  g.addColorStop(0.45,'rgba(255,255,255,0.55)');
-  g.addColorStop(0.75,'rgba(255,255,255,0.20)');
+  // a solid core with a short soft edge: the first version faded from the centre out, so
+  // the middle of the blob was the faintest part of it and the shadow read as damp grass
+  g.addColorStop(0.00,'rgba(255,255,255,1.00)');
+  g.addColorStop(0.42,'rgba(255,255,255,0.92)');
+  g.addColorStop(0.62,'rgba(255,255,255,0.62)');
+  g.addColorStop(0.82,'rgba(255,255,255,0.24)');
   g.addColorStop(1.00,'rgba(255,255,255,0.00)');
   c.fillStyle=g; c.beginPath(); c.arc(S/2,S/2,S/2,0,7); c.fill();
   const t=new THREE.CanvasTexture(cv); t.minFilter=THREE.LinearMipmapLinearFilter; return t;
@@ -6701,7 +6725,7 @@ function setupBlobShadows(){
   if(BLOB.mesh || typeof scene==='undefined') return;
   const g=new THREE.PlaneGeometry(1,1); g.rotateX(-Math.PI/2);
   const m=new THREE.MeshBasicMaterial({ map:blobTexture(), transparent:true, depthWrite:false,
-    color:0x10160e, opacity:0.62, fog:true, polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-4 });
+    color:0x0d120b, opacity:0.74, fog:true, polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-4 });
   BLOB.mesh=new THREE.InstancedMesh(g, m, BLOB.cap);
   BLOB.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   BLOB.mesh.frustumCulled=false;
@@ -6722,8 +6746,14 @@ function updateBlobShadows(){
     const lift=Math.max(0, a.y - ground);
     if(lift > 1.6) continue;
     const k=1-lift/1.6;
-    const s=(a.cfg && a.cfg.size ? a.cfg.size : 1.0) * 1.75 * (0.55+0.45*k);
-    _m4.compose(_tr.set(a.x, ground+0.035, a.z), _q.setFromEuler(_eu.set(0, (a.yaw||0), 0)), _sc.set(s, 1, s));
+    const size=(a.cfg && a.cfg.size) ? a.cfg.size : 1.0;
+    let sx = a.x - sun.position.x, sz = a.z - sun.position.z;
+    const sl = Math.hypot(sx, sz) || 1; sx/=sl; sz/=sl;
+    const off = 0.55*size*k;
+    const long = 2.35*size*(0.55+0.45*k), wide = 1.45*size*(0.55+0.45*k);
+    _m4.compose(_tr.set(a.x + sx*off, ground+0.035, a.z + sz*off),
+                _q.setFromEuler(_eu.set(0, Math.atan2(sx, sz), 0)),
+                _sc.set(wide, 1, long));
     BLOB.mesh.setMatrixAt(n, _m4);
     n++;
   }
@@ -8553,3 +8583,10 @@ window.game = Object.assign(window.game || {}, {
   window.game = window.game || {};
   window.game.goFullscreen = goFull;
 })();
+
+// Object.assign copies a getter's VALUE, so the `player` getter in the debug hook above was
+// evaluated once at boot and game.player became a frozen snapshot of the spawn point: every
+// read returned (10,110) however far the player walked. A real accessor after the merge.
+Object.defineProperty(window.game, 'player', { configurable:true, get(){
+  return {x:player.x, y:player.y, z:player.z, yaw:player.yaw, pitch:player.pitch};
+} });
