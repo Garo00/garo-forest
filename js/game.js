@@ -3868,7 +3868,13 @@ function buildOak(parts, cards, x, y, z, sca, rotY, detail, rnd){
   const ncl = detail ? 18 : 4;
   for(let ci=0; ci<ncl; ci++){
     let bx, by2, bz;
-    if(ci < ncl*0.6 && limbs.length){
+    if(ci < ncl*0.34){
+      // low clumps, by construction: whatever the shell maths does, the trunk is not bare
+      const a2 = rnd()*6.283, rr2 = (0.35 + rnd()*0.85)*sca;
+      bx = x + Math.cos(a2)*rr2;
+      by2 = y + H*(0.24 + rnd()*0.20);
+      bz = z + Math.sin(a2)*rr2;
+    } else if(ci < ncl*0.7 && limbs.length){
       const L = limbs[ci % limbs.length];
       bx = L.x + (rnd()-0.5)*0.9*sca;
       by2 = L.y + (rnd()-0.3)*1.0*sca;
@@ -3934,7 +3940,8 @@ function buildBirch(parts, cards, x, y, z, sca, rotY, detail, rnd){
     const f = ci/ncl;
     const a = rotY + ci*2.399 + rnd()*0.6;
     const rr = (0.35 + Math.pow(rnd(),0.6)*1.75)*sca;
-    const cy = y + H*(0.24 + f*0.66) + (rnd()-0.5)*0.3*sca;
+    const cy = (ci < ncl*0.34) ? y + H*(0.20 + rnd()*0.18)
+                               : y + H*(0.30 + f*0.62) + (rnd()-0.5)*0.3*sca;
     const bx = x + Math.cos(a)*rr, bz = z + Math.sin(a)*rr;
     const nIn = detail ? 7 : 5;
     for(let k=0;k<nIn;k++){
