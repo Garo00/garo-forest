@@ -2490,7 +2490,12 @@ function terrainColorAt(x, z, h, slope, out){
     const n = fbm(x*0.045+13.1, z*0.045+7.7, 2);
     _c2.copy(p.grass).lerp(p.grass2, n);
     // rocky ground on steep faces and high up
-    const rocky = clamp01((slope-0.52)/0.30);
+    // CONTOUR BANDING. slope is computed per vertex, so a smooth hillside crosses the rock
+    // threshold in a clean line and the ground gets soft stripes that follow the contours - they
+    // read as a bug however right the average colour is. Jitter the slope with noise before the
+    // threshold so the edge breaks up into a ragged boundary instead of a drawn contour.
+    const sj = slope + (fbm(x*0.35+3.7, z*0.35+9.1, 1) - 0.5) * 0.16;
+    const rocky = clamp01((sj-0.52)/0.30);
     if(rocky>0) _c2.lerp(p.rock, rocky*0.9);
     if(r.name==='mountain'){
       const sc = fbm(x*0.021+51.3, z*0.021+8.8, 2);
@@ -2587,7 +2592,7 @@ function buildChunkTerrainMesh(cx, cz, segs){
   const col = new Float32Array(n*3);
   const uv = new Float32Array(n*2);
   const c = new THREE.Color();
-  const TILE = 14;
+  const TILE = 4.5;   // grain the eye can see at 2-10 m; 14 m tiling read as flat colour
   // sample the height grid once, then read heights and slopes out of it
   const N = segs+1, step = CH/segs;
   const H = new Float32Array(N*N);
@@ -3627,6 +3632,25 @@ const GRASS_MAT = (()=>{
        float _gp = _gph.x*0.85 + _gph.z*0.63;
        float _gs = (sin(uTime*2.1 + _gp)*0.055 + sin(uTime*3.7 + _gp*1.7)*0.025) * _gw;
        transformed.x += _gs; transformed.z += _gs*0.55;`);
+    // UP-FACING NORMALS. A grass card is a near-vertical plane, so its true normal points sideways
+    // and the blade goes black whenever the sun is not square on to it: at eye level the whole field
+    // read as dark scrub, and from above as dark specks on pale ground. Bending the normal toward
+    // the sky - mostly up at the tip, nearer the card's own normal at the root - makes grass light
+    // like the ground it grows out of, without flickering dark as the camera turns.
+    sh.vertexShader = 'varying float vGN;\n' + sh.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+       vGN = clamp(transformed.y / 0.62, 0.0, 1.0);`);
+    sh.fragmentShader = 'varying float vGN;\n' + sh.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      `#include <normal_fragment_begin>
+       {
+         vec3 _upW = vec3(0.0, 1.0, 0.0);
+         vec3 _nW = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+         float _k = mix(0.55, 0.95, vGN);
+         normal = normalize((viewMatrix * vec4(normalize(mix(_nW, _upW, _k)), 0.0)).xyz);
+         geometryNormal = normal;
+       }`);
   };
   return m;
 })();
@@ -3712,6 +3736,7 @@ const GRASS_CARD_MAT = (()=>{
       uniform vec2 uPush0; uniform float uPushR0; uniform float uPushS0;
       uniform vec2 uPush1; uniform float uPushR1; uniform float uPushS1;
       ${WIND_GLSL}
+      varying float vGN;
     ` + sh.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
@@ -3754,14 +3779,29 @@ const GRASS_CARD_MAT = (()=>{
        }
        transformed.x += _pm.x * _tip / max(_isc.x, 1e-3);
        transformed.z += _pm.y * _tip / max(_isc.z, 1e-3);
-       transformed.y *= 1.0 - _flat * 0.30 * _tip;`);
+       transformed.y *= 1.0 - _flat * 0.30 * _tip;
+       // 0 at the root, 1 at the tip: how far this vertex has left the ground
+       vGN = clamp(transformed.y + 0.5, 0.0, 1.0);`);
     // a tuft is dark where the light cannot reach and bright at the tip, and its top
     // edge has to thin out instead of ending on a hard rectangular cutout
-    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    sh.fragmentShader = 'varying float vGN;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       {
         float _h = clamp(vUv.y, 0.0, 1.0);
-        diffuseColor.rgb *= mix(0.40, 0.84, smoothstep(0.0, 0.88, _h));
+        // the mass read near black: a card standing in a random direction has no useful
+        // geometric normal, so half the field faces away from the sun. The base is lifted
+        // (0.40 -> 0.56) and the tip ramp kept, so a tuft is still dark at the root.
+        diffuseColor.rgb *= mix(0.56, 0.92, smoothstep(0.0, 0.88, _h));
         diffuseColor.a *= 1.0 - 0.58 * smoothstep(0.78, 1.0, _h);
+      }`).replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+      {
+        // UP-FACING NORMALS: blend the card's own normal toward straight up, weighted by
+        // height. The root keeps its orientation so the tuft stays planted in the ground;
+        // the tip leans skyward and catches the sky, which is how a field of blades
+        // actually reads at a distance.
+        vec3 _upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+        float _k = mix(0.45, 0.92, vGN);
+        normal = normalize(mix(normal, _upV, _k));
+        geometryNormal = normal;
       }`);
   };
   return m;
@@ -4863,6 +4903,16 @@ function gfPlace(px, pz){
     tall *= 1 - 0.30*k; dark = 1 - 0.20*k;
   }
   if(td < 2.6) tall *= 0.55 + 0.30*(td-1.45)/1.15;    // short at the path edge
+
+  // PATCHINESS. The field was sampled evenly, so the meadow read as a lawn: same density
+  // everywhere, every tuft the same card. A real field has thick patches, thin patches and bare
+  // ground between them. A low-frequency noise decides which, so the density follows the land
+  // instead of the radius, and the budget is spent on clumps the eye can see rather than spread
+  // evenly over ground that should be bare.
+  const patch = fbm(x*0.045 + 11.7, z*0.045 + 3.1, 2);
+  if(patch < 0.40 && R() > 0.16) return;             // bare ground in the low patches
+  if(patch > 0.66) tall *= 1.12;                     // rank growth where it is thick
+  else if(patch < 0.50) tall *= 0.82;
 
   // three height classes so the field is not one carpet of the same blade
   const cls = R();
@@ -8572,9 +8622,9 @@ const HQ = (k, d) => {
 const GREEN_AMT  = HQ('g',   [0.70])[0];
 const GREEN_TINT = HQ('gt',  [0.86, 1.42, 0.40]);
 const LITTER_AMT = HQ('lit', [0.62])[0];
-const TEX_LUM    = HQ('lum', [0.78])[0];
-const GREEN_GAIN = HQ('gg',  [1.0])[0];
-const MEADOW     = HQ('me',  [0.90])[0];
+const TEX_LUM    = HQ('lum', [0.64])[0];   // the floor was washing out to a pale lawn at 0.78; cards read as scrub on it
+const GREEN_GAIN = HQ('gg',  [0.90])[0];
+const MEADOW     = HQ('me',  [0.60])[0];
 
 function imgTex(url, srgb){
   const t = new THREE.Texture();
@@ -8713,6 +8763,7 @@ function groundPatch(){
     sh.uniforms.uTexLum = { value: TEX_LUM };
     sh.uniforms.uGreenGain = { value: GREEN_GAIN };
     sh.uniforms.uMeadow = { value: MEADOW };
+    window.__gp = sh.uniforms;   // harness handle: tune the floor grade without a rebuild
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPosT;')
       .replace('#include <project_vertex>',
@@ -9000,6 +9051,10 @@ player.y = terrainHeight(player.x, player.z);
 if(typeof postInit==='function') postInit();
 const clock = new THREE.Clock();
 let frames=0, fpsAcc=0, fps=0, fpsSamples=[], slowTime=0, quality=2;
+// HONEST COUNTER: fpsAcc used to accumulate the CLAMPED dt, so every frame slower than 100 ms
+// divided out to exactly 10 fps and the clamp read as a measurement. Keep the clamp for the
+// simulation (it stops a slow phone playing in slow motion) and count the raw clock.
+let rawAcc=0, rawMsSamples=[];
 const hud=document.getElementById('hud');
 
 // ---------- frame-time readout ----------
@@ -9034,7 +9089,8 @@ function tick(){
   // a 0.05 cap means anything under 20 fps plays in slow motion: reloads, the death
   // countdown and every animal step run slower than the clock on the wall. 0.1 keeps
   // real time down to 10 fps, which is where a mid-range phone actually sits.
-  const dt = Math.min(clock.getDelta(), 0.10);
+  const rawDt = clock.getDelta();
+  const dt = Math.min(rawDt, 0.10);      // simulation only, never the fps denominator
   const t = clock.elapsedTime;
   if(typeof _glbTickAnimators === 'function') _glbTickAnimators(dt);
   water.mat.uniforms.uTime.value = t;
@@ -9075,13 +9131,18 @@ function tick(){
 
   // ---- frame time, for a real phone: off by default, add #fps to the address or tap
   // CREDITS five times. The same numbers are on window.__perf for a driver to read.
-  frames++; fpsAcc += dt;
-  if(fpsAcc >= 0.5){
-    fps = frames/fpsAcc; frames=0; fpsAcc=0;
+  frames++; rawAcc += rawDt;
+  if(rawAcc >= 0.5){
+    const _ms = 1000*rawAcc/Math.max(frames,1);       // real frame time, unclamped
+    fps = frames/rawAcc; frames=0; rawAcc=0;
+    rawMsSamples.push(_ms); if(rawMsSamples.length>16) rawMsSamples.shift();
+    const _sorted = rawMsSamples.slice().sort((x,y)=>x-y);
+    const _medMs = _sorted[Math.floor(_sorted.length/2)];
     fpsSamples.push(fps); if(fpsSamples.length>8) fpsSamples.shift();
     if(fpsEl && showFps) fpsEl.textContent = fps.toFixed(0)+' fps';
     const _sc = window.__perfScene || {calls:0, tris:0};
-    window.__perf = { fps:+fps.toFixed(1), ms:+(1000/Math.max(fps,0.01)).toFixed(1),
+    window.__perf = { fps:+fps.toFixed(1), ms:+_ms.toFixed(1), medMs:+_medMs.toFixed(1),
+                      clamped:+(dt*1000).toFixed(1),          // what the old counter would have counted
                       calls:_sc.calls, tris:_sc.tris,
                       frames:((window.__perf&&window.__perf.frames)||0)+1 };
     if(perfEl && perfOn) perfEl.textContent =
