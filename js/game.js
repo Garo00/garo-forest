@@ -3283,7 +3283,10 @@ function addBacklight(m, amount, power){
          vLeafN = normalize(mat3(modelMatrix) * normal);
        #endif
        vLeafW = (modelMatrix * _lw).xyz;`);
-    sh.fragmentShader = 'uniform vec3 uSunDir;\nuniform float uBack;\nuniform float uPow;\nvarying vec3 vLeafW;\n' + sh.fragmentShader.replace(
+    // vLeafN is USED in the fragment shader below, so it has to be declared there too: the
+    // vertex stage declaring it is not enough, and the whole leaf material failed to compile
+    // (silently - the cards simply did not draw, which left only the far imposters).
+    sh.fragmentShader = 'uniform vec3 uSunDir;\nuniform float uBack;\nuniform float uPow;\nvarying vec3 vLeafW;\nvarying vec3 vLeafN;\n' + sh.fragmentShader.replace(
       '#include <dithering_fragment>',
       `#include <dithering_fragment>
        vec3 _lv = normalize(vLeafW - cameraPosition);
@@ -5525,7 +5528,7 @@ function fire(){
   }
   if(typeof beastRayHit === 'function'){
     const _bo = camera.position.clone(); const _bd = _aimDir.clone();
-    // a thumb is not a mouse: within 25 m a shot that passes close to the body counts
+    // a thumb is not a mouse: a shot that passes near the body counts, at every range
     const bh = beastRayHit(_bo, _bd, 420, 2.5);
     if(bh && (!h || bh.t < h.distance + 2.5)){
       const killed = beastTakeHit(bh.animal, bh.point);
@@ -6319,8 +6322,16 @@ function updateAnimals(dt){
       continue;
     }
     const dP = Math.hypot(a.x-px, a.z-pz);
-    // a hare beyond this range is a few pixels: do not spend draw calls on it
-    g.visible = dP < 65;
+    // A hare beyond this range is a few pixels, so it should not cost a draw call - but a hard
+    // on/off toggle is exactly the pop that makes a world look like a bug. Fade it in over the
+    // last nine metres by scale instead: at 68 m that is two or three pixels, so a 0.55 -> 1.0
+    // grow is invisible, while the snap was not.
+    const FAR = 68, FADE = 9;
+    const kf = Math.min(1, (FAR - dP) / FADE);
+    if(kf >= 0.999 && a._bs === undefined) a._bs = g.scale.x || 1;
+    const bs = a._bs || (g.scale.x || 1);
+    g.visible = kf > 0.03;
+    if(g.visible) g.scale.setScalar(bs * (0.55 + 0.45*Math.max(0, kf)));
     // debug: hold an animal in a pose for a still frame
     if(window.__freezeAnimals){ a.state='alert'; a.det=0; a.t=999; }
     // ---- can it see him?
@@ -6747,7 +6758,14 @@ const BEAST_HIT = { elk:0.95, boar:0.72, bear:1.15 };
 // boar is about 1.2 m long and 0.8 m tall, and a 0.72 m sphere meant you had to hit its ribs
 // and nothing else. The optional `assist` widens it further for a phone thumb: a tap that
 // comes within that many metres of the body counts as a hit.
+// The tolerance is a CONE as well as a metric radius, and it applies at every range: 5 degrees
+// of slack, or the 2.5 m thumb radius, whichever is wider, capped at 6 m. A 0.72 m capsule at
+// 50 m subtends 1.4 degrees, which is a fingertip on a phone held at arm's length - nobody makes
+// that shot, and the animal just looks unkillable. What makes a long shot hard should be leading
+// a moving animal and finding a line through the trees, not pixel precision.
 const _capsP = new THREE.Vector3();
+const ASSIST_CONE = Math.tan(5*Math.PI/180);
+const ASSIST_MAX = 6.0;
 function beastRayHit(origin, dir, maxDist, assist){
   let best = null;
   const extra = assist || 0;
@@ -6755,21 +6773,26 @@ function beastRayHit(origin, dir, maxDist, assist){
     if(!a.alive || !a.group.visible) continue;
     const size = a.cfg.size || 1.0;
     const baseR = (BEAST_HIT[a.kind] || 0.72) * size;
-    const r = baseR + extra;
     const ground = a.group.position.y;
     const y0 = ground + size*0.30, y1 = ground + size*1.05;
-    let bestPerp = 1e9, bestT = -1;
+    let bestPerp = 1e9, bestT = -1, bestPt = null, bestR = 0;
     for(let k=0;k<5;k++){
       _capsP.set(a.x, y0 + (y1-y0)*(k/4), a.z);
       const oc = _capsP.clone().sub(origin);
       const t = oc.dot(dir);
       if(t < 0 || t > maxDist) continue;
       const perp = oc.addScaledVector(dir, -t).length();
-      if(perp < bestPerp){ bestPerp = perp; bestT = t; }
+      if(perp < bestPerp){
+        bestPerp = perp; bestT = t; bestPt = _capsP.clone();
+        bestR = Math.max(baseR + extra, Math.min(ASSIST_MAX, ASSIST_CONE * t));
+      }
     }
-    if(bestT < 0 || bestPerp > r) continue;
-    const entry = Math.max(0, bestT - Math.sqrt(Math.max(0, r*r - bestPerp*bestPerp)));
-    if(!best || entry < best.t) best = { animal:a, t:entry, point:origin.clone().addScaledVector(dir, bestT), perp:bestPerp };
+    if(bestT < 0 || bestPerp > bestR) continue;
+    const entry = Math.max(0, bestT - Math.sqrt(Math.max(0, bestR*bestR - bestPerp*bestPerp)));
+    // An assisted shot lands ON the body, not at the point of the ray that happened to pass
+    // nearest to it: where it lands is what decides a kill, so it has to be a real body point.
+    const point = bestPerp <= baseR ? origin.clone().addScaledVector(dir, bestT) : bestPt.clone();
+    if(!best || entry < best.t) best = { animal:a, t:entry, point, perp:bestPerp, direct:bestPerp <= baseR };
   }
   return best;
 }
@@ -8335,15 +8358,25 @@ function groundPatch(){
     } else if(BISECT === 3){
       body = `
         vec2 wp = vWPosT.xz;
-        vec3 g1 = texture2D(uGrassMap, wp * 0.150).rgb;
-        vec3 g2 = texture2D(uGrassMap, wp * 0.049 + vec2(0.37, 0.11)).rgb;
+        // DE-TILE: the near layer's grid was findable, because a 6.7 m tile laid straight
+        // on the world lines its copies up. Warp its UVs with a slow noise (about a metre of
+        // wander over tens of metres) and rotate the second layer 26 degrees against it, so
+        // no two copies sit in the same relationship. One extra fetch, no extra geometry.
+        vec2 _wr = texture2D(uGrassMap, wp * 0.0130 + vec2(0.31, 0.77)).rg - 0.5;
+        vec2 wpW = wp + _wr * 0.90;
+        mat2 _R = mat2(0.8988, 0.4384, -0.4384, 0.8988);
+        vec3 g1 = texture2D(uGrassMap, wpW * 0.150).rgb;
+        vec3 g2 = texture2D(uGrassMap, (_R * wp) * 0.049 + vec2(0.37, 0.11)).rgb;
         vec3 g3 = texture2D(uGrassMap, wp * 0.0087 + vec2(0.11, 0.63)).rgb;
         vec3 base = mix(g1, g2, 0.42) * (0.74 + 0.52 * g3.g);`;
     } else {
       body = `
         vec2 wp = vWPosT.xz;
-        vec3 g1 = texture2D(uGrassMap, wp * 0.150).rgb;
-        vec3 g2 = texture2D(uGrassMap, wp * 0.049 + vec2(0.37, 0.11)).rgb;
+        vec2 _wr = texture2D(uGrassMap, wp * 0.0130 + vec2(0.31, 0.77)).rg - 0.5;
+        vec2 wpW = wp + _wr * 0.90;
+        mat2 _R = mat2(0.8988, 0.4384, -0.4384, 0.8988);
+        vec3 g1 = texture2D(uGrassMap, wpW * 0.150).rgb;
+        vec3 g2 = texture2D(uGrassMap, (_R * wp) * 0.049 + vec2(0.37, 0.11)).rgb;
         vec3 g3 = texture2D(uGrassMap, wp * 0.0087 + vec2(0.11, 0.63)).rgb;
         vec3 grassC = mix(g1, g2, 0.42) * (0.60 + 0.74 * g3.g);
         vec3 l1 = texture2D(uLitterMap, wp * 0.230).rgb;
