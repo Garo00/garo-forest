@@ -3291,6 +3291,56 @@ function addBacklight(m, amount, power){
   return m;
 }
 
+
+// ---------- mip chains that keep their alpha ----------
+// The default box filter averages alpha with everything else, so at small mip levels a thin
+// leaf's alpha averages down to about 0.4 and the alpha test then keeps whichever random
+// pixels happened to land above the line: the canopy dissolves into speckle with distance.
+// This builds the chain by hand, taking the MAX alpha of each 2x2 block (coverage survives)
+// and an alpha-weighted colour average.
+function coverageMips(src){
+  const levels = [src];
+  let cur = src, w = src.width, h = src.height;
+  while(w > 1 || h > 1){
+    const nw = Math.max(1, w >> 1), nh = Math.max(1, h >> 1);
+    const cv = document.createElement('canvas'); cv.width = nw; cv.height = nh;
+    const cx = cv.getContext('2d', {willReadFrequently:true});
+    const scx = cur.getContext('2d', {willReadFrequently:true});
+    const sd = scx.getImageData(0, 0, w, h).data;
+    const out = cx.createImageData(nw, nh);
+    const a = out.data;
+    for(let y=0;y<nh;y++) for(let x=0;x<nw;x++){
+      let m = 0, r = 0, g = 0, b = 0, ws = 0;
+      for(let oy=0;oy<2;oy++) for(let ox=0;ox<2;ox++){
+        const sx = Math.min(w-1, x*2+ox), sy = Math.min(h-1, y*2+oy);
+        const i = (sy*w + sx)*4;
+        const al = sd[i+3]/255;
+        if(al > m) m = al;
+        r += sd[i]*al; g += sd[i+1]*al; b += sd[i+2]*al; ws += al;
+      }
+      const j = (y*nw + x)*4;
+      a[j]   = ws > 0 ? Math.round(r/ws) : 0;
+      a[j+1] = ws > 0 ? Math.round(g/ws) : 0;
+      a[j+2] = ws > 0 ? Math.round(b/ws) : 0;
+      a[j+3] = Math.round(m*255);
+    }
+    cx.putImageData(out, 0, 0);
+    levels.push(cv);
+    cur = cv; w = nw; h = nh;
+  }
+  return levels;
+}
+function foliageTexture(cv){
+  const t = new THREE.CanvasTexture(cv);
+  t.mipmaps = coverageMips(cv);
+  t.generateMipmaps = false;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.anisotropy = 2;
+  t.needsUpdate = true;
+  return t;
+}
+
 function makeLeafTexture(kind){
   // 128 was far too coarse for how close the camera gets: one card covered two metres with
   // 128 pixels, so every leaf edge was a stair step and the canopy read as flat stickers.
@@ -3372,11 +3422,7 @@ function makeLeafTexture(kind){
     }
   }
 
-  const t = new THREE.CanvasTexture(cv);
-  t.anisotropy = 1;
-  t.generateMipmaps = true;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  return t;
+  return foliageTexture(cv);
 }
 
 const LEAF_TEX_BROAD = makeLeafTexture('broad');
@@ -3391,6 +3437,11 @@ function makeLeafMaterial(tex){
     emissive: 0x161d12, emissiveIntensity: 1.0
   });
   m.onBeforeCompile = (sh)=>{
+    sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `
+      float _leafD = length(vLeafW - cameraPosition);
+      float _leafThr = alphaTest + smoothstep(30.0, 130.0, _leafD) * 0.30;
+      if (diffuseColor.a < _leafThr) discard;
+    `);
     sh.uniforms.uTime = LEAF_U;
     sh.uniforms.uPlayer = LEAF_PLAYER;
     // uPlayer has to be declared here or the shader fails to compile and every card
@@ -3518,10 +3569,7 @@ function makeGrassTuftTexture(){
   gr.addColorStop(1,'rgba(255,255,255,0.10)');
   c.fillStyle=gr; c.fillRect(0,0,S,S);
   c.globalCompositeOperation='source-over';
-  const t=new THREE.CanvasTexture(cv);
-  t.minFilter=THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps=true;
-  return t;
+  return foliageTexture(cv);
 }
 // ── wind: a lattice noise field on a plain float hash (no GLSL3 needed) ──────
 // Ported from boona13/threejs-grass-water-shaders (MIT), src/grass/windNoise.glsl.ts.
@@ -4033,11 +4081,7 @@ function makeTreeBillTexture(kind){
       blob(32 + Math.cos(a)*rr*half, y, 2.2 + rnd()*3.6, 1 - t*0.9);
     }
   }
-  const t2 = new THREE.CanvasTexture(cv);
-  t2.minFilter = THREE.LinearMipmapLinearFilter;
-  t2.generateMipmaps = true;
-  t2.anisotropy = 1;
-  return t2;
+  return foliageTexture(cv);
 }
 
 // two crossed quads, 1 x 1, standing on the origin
