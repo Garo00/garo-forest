@@ -6503,6 +6503,7 @@ function _beastHud(){
 }
 
 function updateBeasts(dt){
+  if(typeof updateBlobShadows==='function') updateBlobShadows();
   BEAST.t += dt;
   const px = player.x, pz = player.z;
   for(const a of BEAST.list){
@@ -6675,6 +6676,60 @@ function beastTakeHit(a, point){
   if(a.cfg.flee){ a.state = 'flee'; a.t = 0; a.dir = Math.atan2(a.x - player.x, a.z - player.z); }
   else { a.state = 'chase'; a.t = 0; }
   return false;
+}
+
+
+// ---------- blob shadows under the animals ----------
+// A cast shadow from these rigs never reaches the ground (measured: switching a boar's
+// casters off changes 18 pixels, all on its own body), so every animal read as a sticker
+// pasted on the grass. This is the cheap answer that works on any device: one instanced
+// mesh of soft ellipses laid flat on the terrain, one draw call for every animal, faded
+// by shrinking as the animal leaves the ground and skipped past 60 m.
+const BLOB = { mesh:null, cap:96, n:0 };
+function blobTexture(){
+  const S=64, cv=document.createElement('canvas'); cv.width=cv.height=S;
+  const c=cv.getContext('2d');
+  const g=c.createRadialGradient(S/2,S/2,1,S/2,S/2,S/2);
+  g.addColorStop(0.00,'rgba(255,255,255,0.85)');
+  g.addColorStop(0.45,'rgba(255,255,255,0.55)');
+  g.addColorStop(0.75,'rgba(255,255,255,0.20)');
+  g.addColorStop(1.00,'rgba(255,255,255,0.00)');
+  c.fillStyle=g; c.beginPath(); c.arc(S/2,S/2,S/2,0,7); c.fill();
+  const t=new THREE.CanvasTexture(cv); t.minFilter=THREE.LinearMipmapLinearFilter; return t;
+}
+function setupBlobShadows(){
+  if(BLOB.mesh || typeof scene==='undefined') return;
+  const g=new THREE.PlaneGeometry(1,1); g.rotateX(-Math.PI/2);
+  const m=new THREE.MeshBasicMaterial({ map:blobTexture(), transparent:true, depthWrite:false,
+    color:0x10160e, opacity:0.62, fog:true, polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-4 });
+  BLOB.mesh=new THREE.InstancedMesh(g, m, BLOB.cap);
+  BLOB.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  BLOB.mesh.frustumCulled=false;
+  BLOB.mesh.name='blob_shadows';
+  BLOB.mesh.count=0;
+  scene.add(BLOB.mesh);
+}
+function updateBlobShadows(){
+  if(!BLOB.mesh) return;
+  let n=0;
+  const list = (typeof BEAST!=='undefined') ? BEAST.list : [];
+  for(let i=0;i<list.length && n<BLOB.cap;i++){
+    const a=list[i];
+    if(!a || !a.group || !a.group.visible) continue;
+    const dx=a.x-player.x, dz=a.z-player.z;
+    if(dx*dx+dz*dz > 3600) continue;
+    const ground=terrainHeight(a.x, a.z);
+    const lift=Math.max(0, a.y - ground);
+    if(lift > 1.6) continue;
+    const k=1-lift/1.6;
+    const s=(a.cfg && a.cfg.size ? a.cfg.size : 1.0) * 1.75 * (0.55+0.45*k);
+    _m4.compose(_tr.set(a.x, ground+0.035, a.z), _q.setFromEuler(_eu.set(0, (a.yaw||0), 0)), _sc.set(s, 1, s));
+    BLOB.mesh.setMatrixAt(n, _m4);
+    n++;
+  }
+  BLOB.mesh.count=n;
+  BLOB.n=n;
+  if(BLOB.mesh.instanceMatrix) BLOB.mesh.instanceMatrix.needsUpdate=true;
 }
 
 // ---------- credits ----------
@@ -8275,7 +8330,7 @@ function bootEnvironment(){
   // low warm key, blue sky fill: shadowed sides have to pick up sky, not grey out
   sun.color.setHex(0xffc98c);
   sun.intensity = GRADE === 'c' ? 4.4 : 3.6;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.left = -30; sun.shadow.camera.right = 30;
   sun.shadow.camera.top = 30; sun.shadow.camera.bottom = -30;
   sun.shadow.camera.near = 1; sun.shadow.camera.far = 280;
@@ -8344,6 +8399,7 @@ buildCharacter();
 setupWeapons();
   if(typeof setupAnimals==='function') setupAnimals();
   if(typeof setupBeasts==='function') setupBeasts();
+  if(typeof setupBlobShadows==='function') setupBlobShadows();
   if(typeof huntSetup==='function') huntSetup();
 
 // place the player on the ground
