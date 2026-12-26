@@ -2247,7 +2247,11 @@ const CH_OFF = -WORLD/2;                         // chunk grid starts at -HALF
 const LOD0_R = 190, LOD1_R = 400, LOD2_R = 540;  // terrain detail rings
 const PROP_R = 360, PROP_NEAR_R = 250, GRASS_R = 95;
 const SCATTER_R = 110;  // real rocks, dead wood and undergrowth only where they read
-const IMP_R = 5;     // inside this a tree is built for real, outside it is an imposter atlas
+// A real tree inside this radius, an imposter atlas beyond it. At 5 m the swap landed in the
+// middle of the frame and the imposter's atlas cell read as huge flat green plates at 8 m,
+// which is what the player sees when he walks towards a tree. The near ring now reaches far
+// enough that the swap happens where a whole tree is only a few pixels wide.
+const IMP_R = 16;
 const BILL_R = 150;   // past this a tree is two crossed cards, not a trunk and 10 leaf cards
 const KID_R = 80;     // saplings and undergrowth only right around the player
 
@@ -3777,27 +3781,30 @@ function buildPine(parts, cards, x, y, z, sca, rotY, detail, rnd){
   }
   // a few short stubs: tapered to a point, angled up and out, never long enough to
   // read as a stick across the sky
-  const nb = detail ? 3 : 1;
+  const nb = detail ? 5 : 2;
   for(let i=0;i<nb;i++){
-    const a = rotY + i*2.1 + rnd()*0.7;
-    const hh = H*(0.30 + 0.19*i);
-    pushLimb(parts, x, y+hh, z, a, 1.00 + rnd()*0.18, (0.22 + rnd()*0.16)*sca, 0.070*sca, 0x413327, 0.15);
+    const a = rotY + i*1.9 + rnd()*0.7;
+    const hh = H*(0.26 + 0.15*i);
+    pushLimb(parts, x, y+hh, z, a, 1.02 + rnd()*0.16, (0.45 + rnd()*0.30)*sca, 0.070*sca, 0x413327, 0.15);
   }
   // foliage: drooping tiers of needle cards
-  const tiers = detail ? 6 : 3;
+  // seven tiers of many small cards instead of six of ten big ones: a one-metre needle card
+  // is a green sheet at arm's length, and the tiers start lower so the bare pole is not the
+  // first thing he sees when he walks up to a pine
+  const tiers = detail ? 7 : 3;
   const tint = 0x2f5a34;
   const tv = 0.84 + rnd()*0.32;                    // this tree's own green
   for(let t=0;t<tiers;t++){
     const f = t/(tiers-1 || 1);
-    const ty = y + H*(0.24 + 0.70*f);
-    const rad = (1.85 - 1.45*f)*sca;
-    const n = detail ? (t < 2 ? 10 : 9) : 4;
+    const ty = y + H*(0.16 + 0.78*f);
+    const rad = (1.95 - 1.50*f)*sca;
+    const n = detail ? (t < 2 ? 24 : 20) : 6;
     for(let i=0;i<n;i++){
       const a = rotY + i*(Math.PI*2/n) + rnd()*0.5 + t*0.6;
       const cx = x + Math.cos(a)*rad*(0.55+rnd()*0.5);
       const cz = z + Math.sin(a)*rad*(0.55+rnd()*0.5);
       const cy = ty + (rnd()-0.5)*0.28*sca;
-      const s = (1.05 - 0.42*f)*sca*(0.80+rnd()*0.40);
+      const s = (0.52 - 0.22*f)*sca*(0.80+rnd()*0.45);
       const hf = Math.min(1, Math.max(0, (cy-y)/H));
       const out = Math.min(1, Math.hypot(cx-x, cz-z)/(1.9*sca));
       pushCard(cards.pine, cx, cy, cz,
@@ -3806,8 +3813,10 @@ function buildPine(parts, cards, x, y, z, sca, rotY, detail, rnd){
                leafColor(tint, tv, hf, out, rnd));
     }
   }
-  pushCard(cards.pine, x, y+H*1.0, z, 0.1, rotY, 0, 0.85*sca, 0.80*sca,
-           leafColor(tint, tv, 1.0, 1.0, rnd));
+  for(let i=0;i<3;i++){
+    pushCard(cards.pine, x + (rnd()-0.5)*0.22*sca, y+H*(0.99+0.02*i), z + (rnd()-0.5)*0.22*sca,
+             0.1, rotY + i, 0, 0.40*sca, 0.38*sca, leafColor(tint, tv, 1.0, 1.0, rnd));
+  }
   return 0.42*sca;
 }
 
@@ -3816,35 +3825,47 @@ function buildOak(parts, cards, x, y, z, sca, rotY, detail, rnd){
   const r0 = 0.34*sca;
   const bark = new THREE.Color(0x6e6450).multiplyScalar(0.86 + rnd()*0.28).getHex();  // oak: grey-brown
   const lean = (rnd()-0.5)*0.07;
+  // A tree at arm's length is a trunk that FORKS. The old build ran one unbroken column to the
+  // crown and pinned the cards straight to it, which is why it read as a pole with green sheets.
+  const forkH = H*(detail ? 0.60 : 0.74);
   const segs = detail ? 2 : 1;
-  let by = y;
-  for(let s=0;s<segs;s++){
-    const segH = H/segs, rr = r0*(1 - s*0.28);
-    pushPart(parts, G_TRUNK, x, by+segH*0.5, z, lean*(s+1), rotY, lean*0.4*(s+1),
+  for(let sgi=0; sgi<segs; sgi++){
+    const segH = forkH/segs, rr = r0*(1 - sgi*0.24);
+    pushPart(parts, G_TRUNK, x, y+segH*0.5 + sgi*segH, z, lean*(sgi+1), rotY, lean*0.4*(sgi+1),
              rr, segH*1.02, rr, bark, 0.16);
-    by += segH*0.98;
   }
-  const nb = detail ? 3 : 1;
+  // two or three limbs out of the fork, each carrying its own share of the canopy
+  const limbs = [];
+  const nb = detail ? 3 : 2;
   for(let i=0;i<nb;i++){
-    const a = rotY + i*2.1 + rnd()*0.6;
-    const bl = (0.80+rnd()*0.40)*sca, tilt = 0.80 + rnd()*0.22;
-    pushLimb(parts, x, y+H*(0.86 + 0.045*i), z, a, tilt, bl, 0.105*sca, 0x40301f, 0.15);
+    const a = rotY + i*(Math.PI*2/nb) + rnd()*0.55;
+    const tilt = 0.38 + rnd()*0.24;                 // radians from vertical
+    const len = (1.4 + rnd()*1.0)*sca;
+    pushLimb(parts, x, y+forkH*0.94, z, a, tilt, len, 0.115*sca, 0x4a3a26, 0.15);
+    limbs.push({ x: x + Math.sin(a)*Math.sin(tilt)*len,
+                 y: y+forkH*0.94 + Math.cos(tilt)*len,
+                 z: z + Math.cos(a)*Math.sin(tilt)*len,
+                 a: a, len: len });
   }
-  const crownY = y + H + 0.9*sca;
+  // canopy: many small cards around the limb tips. Ten small cards read as foliage; one big
+  // one reads as a painted board, and a card is one instance either way.
   const tint = 0x3f6f33;
   const tv = 0.84 + rnd()*0.32;
-  const n = detail ? 34 : 12;
+  const n = detail ? 96 : 24;
   for(let i=0;i<n;i++){
-    const a = rotY + i*2.399 + rnd()*0.6;
-    const rr = (i===0 ? 0 : (0.5 + rnd()*1.8))*sca;
-    const cy = crownY + (rnd()-0.35)*1.3*sca + (i===0 ? 0.4*sca : 0);
-    const s = (i===0 ? 1.30 : 0.75+rnd()*0.55)*sca;
+    const L = limbs[i % limbs.length];
+    const spread = (0.30 + rnd()*1.10)*sca;
+    const a2 = L.a + (rnd()-0.5)*2.4;
+    const rr = Math.sqrt(rnd())*spread;
+    const cx = L.x + Math.cos(a2)*rr;
+    const cz = L.z + Math.sin(a2)*rr;
+    const cy = L.y + (rnd()-0.22)*1.55*sca;
+    const s = (0.26 + rnd()*0.26)*sca;
     const hf = Math.min(1, Math.max(0, (cy-y)/H));
     const out = Math.min(1, rr/(2.2*sca));
-    pushCard(cards.broad, x+Math.cos(a)*rr, cy, z+Math.sin(a)*rr,
-             (rnd()-0.5)*1.1, rnd()*6.28, (rnd()-0.5)*0.9,
-             s, s*0.92,
-             leafColor(tint, tv, hf, out, rnd));
+    pushCard(cards.broad, cx, cy, cz,
+             (rnd()-0.5)*1.3, rnd()*6.28, (rnd()-0.5)*1.1,
+             s, s*0.92, leafColor(tint, tv, hf, out, rnd));
   }
   return 0.46*sca;
 }
@@ -3870,22 +3891,24 @@ function buildBirch(parts, cards, x, y, z, sca, rotY, detail, rnd){
     by += segH*0.99;
   }
   // limbs low enough to run into the crown, so the leaves hang on something
-  const nb = detail ? 3 : 1;
+  const nb = detail ? 4 : 2;
   for(let i=0;i<nb;i++){
-    const a = rotY + i*2.1 + rnd()*0.6;
-    pushLimb(parts, x, y+H*(0.56 + 0.09*i), z, a, 0.80 + rnd()*0.18,
-             (0.55+rnd()*0.30)*sca, 0.075*sca, 0x8d8578, 0.12);
+    const a = rotY + i*1.7 + rnd()*0.6;
+    pushLimb(parts, x, y+H*(0.34 + 0.11*i), z, a, 0.72 + rnd()*0.22,
+             (0.80+rnd()*0.45)*sca, 0.078*sca, 0x8d8578, 0.12);
   }
   // crown: from about half height to the tip, plus a column of cards hugging the
   // trunk so no bare white pole shows between the leaves
   const tint = 0x6d8a3c;
   const tv = 0.84 + rnd()*0.32;
-  const n = detail ? 30 : 13;
+  // many small cards, crown starting lower: a metre-wide card at arm's length is a green
+  // sheet, and a crown that starts at half height leaves a bare pole at eye level
+  const n = detail ? 84 : 20;
   for(let i=0;i<n;i++){
     const a = rotY + i*2.399 + rnd()*0.7;
-    const rr = (i===0 ? 0 : (0.30 + rnd()*1.25))*sca;
-    const cy = y + H*(0.52 + rnd()*0.44);
-    const s = (i===0 ? 1.25 : 0.75+rnd()*0.55)*sca;
+    const rr = (i===0 ? 0 : (0.30 + rnd()*1.35))*sca;
+    const cy = y + H*(0.30 + Math.pow(rnd(), 0.85)*0.66);
+    const s = (i===0 ? 0.9 : 0.30+rnd()*0.28)*sca;
     const hf = Math.min(1, Math.max(0, (cy-y)/H));
     const out = Math.min(1, rr/(1.6*sca));
     pushCard(cards.broad, x+Math.cos(a)*rr, cy, z+Math.sin(a)*rr,
@@ -3894,16 +3917,18 @@ function buildBirch(parts, cards, x, y, z, sca, rotY, detail, rnd){
              leafColor(tint, tv, hf, out, rnd));
   }
   {
-    const ncol = detail ? 5 : 2;
+    const ncol = detail ? 8 : 3;
     for(let i=0;i<ncol;i++){
-      const cy = y + H*(0.54 + i*0.085), a = rotY + i*1.7;
+      const cy = y + H*(0.32 + i*0.075), a = rotY + i*1.7;
       pushCard(cards.broad, x+Math.cos(a)*0.13*sca, cy, z+Math.sin(a)*0.13*sca,
                (rnd()-0.5)*0.5, rnd()*6.28, (rnd()-0.5)*0.5,
-               0.70*sca, 0.66*sca,
+               0.34*sca, 0.32*sca,
                leafColor(tint, tv, Math.min(1,(cy-y)/H), 0.0, rnd));
     }
-    pushCard(cards.broad, x, y+H*0.99, z, 0.1, rotY, 0, 1.05*sca, 0.95*sca,
-             leafColor(tint, tv, 1.0, 1.0, rnd));
+    for(let i=0;i<3;i++){
+      pushCard(cards.broad, x + (rnd()-0.5)*0.2*sca, y+H*(0.99+0.015*i), z + (rnd()-0.5)*0.2*sca,
+               0.1, rotY+i, 0, 0.40*sca, 0.38*sca, leafColor(tint, tv, 1.0, 1.0, rnd));
+    }
   }
   return 0.30*sca;
 }
@@ -4074,7 +4099,7 @@ function makeTreeBillTexture(kind){
   };
   // trunk: narrow at the top, flared at the base, kept clear of the canvas edge
   const tw = bare ? 4.5 : 5.0;
-  c.fillStyle = bare ? 'rgb(104,94,80)' : shade(0.10, 0.9);
+  c.fillStyle = bare ? 'rgb(74,66,54)' : shade(0.10, 0.9);
   c.beginPath();
   c.moveTo(32-tw*0.6, H-1); c.lineTo(32-tw*1.7, H-4);
   c.lineTo(32-tw*0.9, 2); c.lineTo(32+tw*0.9, 2);
@@ -4085,7 +4110,7 @@ function makeTreeBillTexture(kind){
     c.beginPath(); c.ellipse(x, y, r, r*0.82, rnd()*3, 0, Math.PI*2); c.fill();
   };
   if(bare){
-    c.strokeStyle = 'rgb(104,94,80)'; c.lineWidth = 3; c.lineCap = 'round';
+    c.strokeStyle = 'rgb(74,66,54)'; c.lineWidth = 3; c.lineCap = 'round';
     for(let i=0;i<4;i++){
       const y = H*(0.20 + i*0.17), s2 = i%2 ? 1 : -1;
       c.beginPath(); c.moveTo(32,y); c.lineTo(32+s2*(8+rnd()*8), y-11-rnd()*8); c.stroke();
@@ -4157,7 +4182,7 @@ const BILL_MAT_DEAD = makeBillMaterial('bare');
 // height, width, tint and collider radius for a tree drawn as a billboard.
 // Derived from the same sca the full builder uses, so the swap keeps the tree's size.
 function billSize(kind, sca, rnd){
-  if(kind === 'dead')  return {h:(4.6+rnd()*1.8)*sca, w:2.1*sca, tint:0x6e6a60, r:0.42*sca};
+  if(kind === 'dead')  return {h:(4.6+rnd()*1.8)*sca, w:2.1*sca, tint:0x4e4a40, r:0.42*sca};
   if(kind === 'pine')  return {h:(8.6+rnd()*1.6)*sca, w:4.6*sca, tint:0x2f4a24, r:0.30*sca};
   if(kind === 'birch') return {h:(7.0+rnd()*1.6)*sca, w:4.2*sca, tint:0x4a6b2e, r:0.26*sca};
   return {h:(5.0+rnd()*1.2)*sca, w:5.6*sca, tint:0x3b5a2a, r:0.34*sca};
@@ -4385,7 +4410,7 @@ const IMP_SPECIES = {
   // The tint multiplies the WHOLE billboard, trunk included: a saturated green tint is what
   // turned the trunk mossy-green instead of bark. These are near-neutral, lifted just enough
   // to pull the scan's autumn yellow toward the meadow's green.
-  fir:       { key:'fir',       h:15.0, w:0.42, tint:0xc2d2b4, r:0.42 },
+  fir:       { key:'fir',       h:15.0, w:0.42, tint:0x8fa080, r:0.42 },
   island1:   { key:'island1',   h: 8.0, w:0.95, tint:0xc6d4b2, r:0.38 },
   jacaranda: { key:'jacaranda', h: 9.0, w:1.15, tint:0xc0d2ae, r:0.40 },
   pine_sap:  { key:'pine_sap',  h: 1.9, w:0.62, tint:0xc4d2b0, r:0.22 },
@@ -4395,9 +4420,12 @@ const IMP_SPECIES = {
   grass2:    { key:'grass2',    h: 0.75, w:0.95, tint:0xd8e2bc, r:0.16 }
 };
 function pickTreeSpecies(kind, rnd){
+  // the fir scan is a neutral grey conifer with a thin canopy: at the horizon a field of them
+  // reads as pale poles standing shoulder to shoulder, not as a treeline. Fewer firs, more of
+  // the two full-crowned species, so the distant band is mostly canopy with trunks through it.
   const r = rnd();
-  if(kind === 'conifer' || kind === 'pine') return r < 0.46 ? 'fir' : (r < 0.78 ? 'island1' : 'jacaranda');
-  return r < 0.38 ? 'jacaranda' : (r < 0.72 ? 'island1' : 'fir');
+  if(kind === 'conifer' || kind === 'pine') return r < 0.24 ? 'fir' : (r < 0.66 ? 'island1' : 'jacaranda');
+  return r < 0.46 ? 'jacaranda' : (r < 0.86 ? 'island1' : 'fir');
 }
 function impSize(sp, sca, rnd){
   const S = IMP_SPECIES[sp] || IMP_SPECIES.island1;
@@ -9060,7 +9088,9 @@ Object.defineProperty(window.game, 'player', { configurable:true, get(){
 
 // five quick taps on CREDITS toggles the frame-time readout
 (function(){
-  const b = document.getElementById('creditsBtn') || document.getElementById('credits') || null;
+  // the markup calls it creditBtn (singular); the handler looked for two ids that do not exist,
+  // so the tap did nothing at all - and the tap is the only way in on a phone
+  const b = document.getElementById('creditBtn') || document.getElementById('creditsBtn') || document.getElementById('credits') || null;
   if(!b) return;
   b.addEventListener('pointerdown', ()=>{
     const n = performance.now();
