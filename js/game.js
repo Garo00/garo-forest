@@ -3356,7 +3356,7 @@ function makeLeafTexture(kind){
   const c = cv.getContext('2d');
   c.clearRect(0, 0, S, S);
   c.scale(S/128, S/128);
-  try{ c.filter = 'blur(0.55px)'; }catch(e){}
+  try{ c.filter = 'blur(0.30px)'; }catch(e){}
   const rnd = mulberry32(kind === 'pine' ? 991 : 733);
   if(kind === 'pine'){
     // a dense needle spray: thick fan of needles off a spine, so the quad stays
@@ -6884,7 +6884,7 @@ function setupBlood(){
   if(BLOOD.mesh || typeof scene==='undefined') return;
   const g=new THREE.PlaneGeometry(1,1); g.rotateX(-Math.PI/2);
   const m=new THREE.MeshBasicMaterial({ map:bloodTexture(), transparent:true, depthWrite:false,
-    color:0x3d0a08, opacity:0.85, fog:true, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-6 });
+    color:0x2b0605, opacity:0.92, fog:true, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-6 });
   BLOOD.mesh=new THREE.InstancedMesh(g, m, BLOOD.cap);
   BLOOD.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   BLOOD.mesh.frustumCulled=false;
@@ -6895,7 +6895,7 @@ function setupBlood(){
 function bloodDrop(x, z, size){
   const ground=terrainHeight(x, z);
   if(ground < 1.2) return;
-  BLOOD.drops.push({ x:x, z:z, y:ground+0.03, t:BEAST.t, s:(size||1)*(0.30+Math.random()*0.18) });
+  BLOOD.drops.push({ x:x, z:z, y:ground+0.03, t:BEAST.t, s:(size||1)*(0.85+Math.random()*0.35) });
   if(BLOOD.drops.length > BLOOD.cap) BLOOD.drops.shift();
 }
 function updateBlood(){
@@ -6965,7 +6965,11 @@ const HUNT = {
     {label:'BOAR', kind:'boar', need:2, region:'THE MEADOW',    key:'MEADOW'},
     {label:'THE BEAR', kind:'bear', need:1, region:'THE DEEP FOREST', key:'FOREST'},
     {label:'ELK', kind:'elk', need:1, region:'THE PINE RIDGE', key:'RIDGE'},
-    {label:'THE OLD ONE', kind:'bear', need:1, region:'THE CLIFFS', key:'CLIFFS', big:true}
+    {label:'THE OLD ONE', kind:'bear', need:1, region:'THE CLIFFS', key:'CLIFFS', big:true},
+    // two more after the cliffs, so the log does not end after four: a herd on the ridge and
+    // a second bear in the forest, both with the rigs the world already has
+    {label:'THE HERD', kind:'elk', need:2, region:'THE PINE RIDGE', key:'RIDGE'},
+    {label:'THE FOREST BEAR', kind:'bear', need:1, region:'THE DEEP FOREST', key:'FOREST'}
   ]
 };
 
@@ -8684,7 +8688,8 @@ window.game = Object.assign(window.game || {}, {
     camera.updateProjectionMatrix();
   },
   charSilhouette,
-  teleport(x,z,yaw,pitch){ player.x=x; player.z=z; if(yaw!==undefined) player.yaw=yaw; if(pitch!==undefined) player.pitch=pitch; player.y=terrainHeight(x,z); },
+  teleport(x,z,yaw,pitch){ player.x=x; player.z=z; if(yaw!==undefined) player.yaw=yaw; if(pitch!==undefined) player.pitch=pitch; player.y=terrainHeight(x,z);
+    if(typeof updatePlayer==='function'){ updatePlayer(0.016); if(typeof camera!=='undefined') camera.updateMatrixWorld(true); } },
   playerRef(){ return player; },
   weapons: WPN,
   aim(on){ WPN.aimHeld = !!on; },
