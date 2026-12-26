@@ -201,8 +201,15 @@ function buildGLB(buf, opts){
     if(nd.mesh === undefined) continue;
     const prims = g.meshes[nd.mesh].primitives || [];
     for(const prim of prims){
-      const mat = matFor(prim.material);
-      const geo = _glbGeo(g, bin, prim, mat);
+      const mat0 = matFor(prim.material);
+      const geo = _glbGeo(g, bin, prim, mat0);
+      // VERTEX COLOURS. The material this loader builds never asked for them, so every COLOR_0
+      // model rendered white. If the geometry carries a colour attribute, clone the material and
+      // turn vertexColors on. glTF stores these linear, which is what three multiplies them as.
+      let mat = mat0;
+      if(geo.attributes.color && !mat0.vertexColors){
+        mat = mat0.clone(); mat.vertexColors = true;
+      }
       if(nd.skin !== undefined && geo.attributes.skinIndex && skins[nd.skin]){
         const sm = new THREE.SkinnedMesh(geo, mat);
         sm.castShadow = true; sm.receiveShadow = true;
@@ -883,6 +890,16 @@ function baseH(x,z){
     const s = smooth(clamp01((ri.d-ri.hw)/(BANK_W-ri.hw)));
     h = bed + (h-bed)*s;
   }
+  // SHOULDER. The carve above only pulls the ground down near the water; the landform itself
+  // climbs 5-6 m within 13 m of the water in the hilly regions, which made the river a trench
+  // you cannot see the water from. For the first 14 m the bank may not rise faster than about
+  // 1 m in 4.5 m, then the clamp fades out over 4 m so there is no cliff where it ends.
+  {
+    const wy = riverLevel(ri.t) - 0.05;
+    const shoulder = wy + 0.22*Math.max(0, ri.d-ri.hw);
+    const t = clamp01((ri.d - (ri.hw+14))/4);
+    h = h*t + Math.min(h, shoulder)*(1-t);
+  }
 
   // ---- the island: land falls to the sea, beaches on some stretches, cliffs on others
   const ci = coastInfo(x,z);
@@ -1345,8 +1362,8 @@ function buildWater(){
     uniforms:{ uTime:{value:0},
       // a forest river is dark green-brown, not turquoise: the brightness in the
       // surface comes from the sky reflection, not from the base colour
-      uDeep:{value:new THREE.Color(0x1c3c31)},
-      uShallow:{value:new THREE.Color(0x4c6b3c)},
+      uDeep:{value:new THREE.Color(0x123f52)},
+      uShallow:{value:new THREE.Color(0x2b7385)},
       uBed:{value:new THREE.Color(0x5a4a30)},
       uSunDir:{value:new THREE.Vector3(0.4,0.7,0.5).normalize()},
       // the mirror has to be as bright as the sky it reflects: these were mid-grey, so a surface
@@ -1418,7 +1435,13 @@ function buildWater(){
         vec3 env = vec3(0.0);
         if(uEnvOn > 0.5) env = textureCube(uEnv, R).rgb;
         vec3 refl = mix(sky*0.85, env, uEnvOn);
-        vec3 col = mix(base, refl, 0.06 + 0.90*fres);
+        // the reflection is tinted toward the water's own colour: an untinted grey sky in the
+        // mirror is what made a blocky surface read as slate paving
+        refl *= vec3(0.70, 0.88, 0.92);
+        // the water needs a colour of its own: at eye level the sky mix owned the whole surface
+        // and it read as fog, at grazing angle it read as a shadow. The sky is a highlight now, not
+        // the colour.
+        vec3 col = mix(base, refl, 0.04 + 0.30*fres);
         // the 0.40 pull-back to the base colour was a guard against a grey road, written when the
         // shader was double-gamma-encoding. With that fixed it only drags the reflection back down,
         // which is why the surface still read as tar. 0.12 keeps it as a hue anchor, not a dimmer.
@@ -1440,18 +1463,30 @@ function buildWater(){
         // over the surface, open water between them
         float band = smoothstep(0.30,0.90, vnoise(vec2(vW.x*0.045+3.0, vW.z*0.045+7.0)));
         col = mix(col, col*vec3(0.34,0.42,0.38), band*0.75);
+        // BLOCKY WATER: the surface is drawn as one-metre cells, each a flat shade, with a darker
+        // seam between them. A mirror-smooth river is the one surface that still said "3D game"
+        // next to a blocky bank; Minecraft's water is blocks at a level.
+        vec2 wcell = floor(vW.xz);
+        float wch = hash21(wcell);
+        col *= 0.86 + wch*0.26;
+        vec2 wf = fract(vW.xz);
+        float wEdge = min(min(wf.x, 1.0-wf.x), min(wf.y, 1.0-wf.y));
+        col = mix(col*0.74, col, smoothstep(0.0, 0.08, wEdge));
         // the bed shows through in the shallows at the bank, which is what makes it
         // read as water over ground rather than a flat surface
         // the bank is where the water has to stop being a road: near the edge the surface
         // has to be thin enough to show sand and stones under it, and to go translucent
         // the shallow end used to take 70% of the bed colour, which in a wide channel turned
         // the whole surface sand-pale. 0.28 keeps the shallow hint without owning the colour.
-        col = mix(col, uBed, pow(1.0-depthT, 1.8)*0.28);
+        col = mix(col, uBed, pow(1.0-depthT, 2.6)*0.16);
+        // the waterline has to break in value against the bank, or the surface and the shore are one
+        // pale mass. vE runs 0 in the channel, 1 at the bank.
+        col *= mix(1.0, 0.68, smoothstep(0.72, 1.0, vE));
         // small broken surface highlights, not a smooth sheen
         float sp1 = vnoise(vec2(vW.x*7.0+uTime*0.9, vW.z*9.0-uTime*0.7));
         float sp2 = vnoise(vec2(vW.x*17.0-uTime*1.3, vW.z*13.0+uTime*1.1));
-        col += vec3(0.16,0.18,0.15)*smoothstep(0.80,0.97,sp1)*0.22;
-        col += vec3(0.22,0.23,0.20)*smoothstep(0.88,0.99,sp2)*0.14;
+        col += vec3(0.16,0.18,0.15)*smoothstep(0.80,0.97,sp1)*0.10;
+        col += vec3(0.22,0.23,0.20)*smoothstep(0.88,0.99,sp2)*0.07;
         // gentle value drift along the river
         col *= 0.94 + 0.10*sin(vW.x*0.07+vW.z*0.05);
         float glint = smoothstep(0.90,1.0, sh)*smoothstep(0.2,0.6, sin(vW.x*3.3+vW.z*2.7+uTime*0.7)*0.5+0.5);
@@ -1567,13 +1602,15 @@ function buildClouds(){
       'void main(){',
       '  vec2 p = vW.xz * 0.00085 + vec2(uTime*0.0032, uTime*0.0019);',
       '  float w = fbm2(p + fbm2(p*0.55)*0.85);',
-      '  float cover = smoothstep(0.46, 0.75, w);',
+      '  float cover = smoothstep(0.52, 0.82, w);',
       '  float fade = 1.0 - smoothstep(1500.0, 2900.0, length(vW.xz));',
-      '  float a = cover * fade * 0.90;',
+      '  float a = cover * fade * 0.80;',
       '  if(a < 0.004) discard;',
-      '  vec3 col = mix(vec3(0.63,0.69,0.78), vec3(1.0,0.99,0.97), smoothstep(0.46,0.95,w));',
+      '  vec3 col = mix(vec3(0.88,0.92,0.98), vec3(1.0,1.0,1.0), smoothstep(0.46,0.95,w));',
       '  vec2 hd = normalize(vW.xz + vec2(1e-5));',
-      '  col = mix(col, vec3(1.0,0.90,0.75), pow(max(dot(hd,uSun),0.0),2.0)*0.55);',
+      // the warm sun term at 0.55 turned single cloud patches into brown slabs hanging in the sky,
+      // which read as floating debris in a still frame. Clouds are white with a warm edge, not tan.
+      '  col = mix(col, vec3(1.0,0.97,0.92), pow(max(dot(hd,uSun),0.0),2.0)*0.22);',
       '  gl_FragColor = vec4(col, a); }'
     ].join('\n')
   });
@@ -2065,9 +2102,12 @@ function buildCave(){
 
   // ---- rocky hill built from packed boulders ----
   const parts=[];
-  const base=new THREE.IcosahedronGeometry(1,0);
-  const baseHi=new THREE.IcosahedronGeometry(1,1);   // big stones get real facets, not four flat planes
-  const baseRound=new THREE.IcosahedronGeometry(1,2); // stones he can walk up to: round, not wedges
+  // BLOCKY CAVE: these were icosahedron spheres. At 2.5-3 m across the courses fused into one
+  // smooth brown dome that sat in a blocky forest like a bread roll. Every cave stone is a cube
+  // now, so the landmark is built out of blocks like everything else. No sphere path is left.
+  const base=new THREE.BoxGeometry(1,1,1);
+  const baseHi=new THREE.BoxGeometry(1,1,1);
+  const baseRound=new THREE.BoxGeometry(1,1,1);
   const rock=(x,y,z,sx,sy,sz,color,jit)=>{
     m4.compose(tr.set(x,y,z), q.setFromEuler(e.set(rand(0,3),rand(0,3),rand(0,3))), sc.set(sx,sy,sz));
     // the jambs and the lintel are the stones a player stands next to at the mouth: they get
@@ -2137,7 +2177,7 @@ function buildCave(){
   if(typeof ROCK_MAT !== 'undefined' && ROCK_MAT){
     caveRockMat = ROCK_MAT.clone();
     caveRockMat.vertexColors = true;
-    caveRockMat.flatShading = false;
+    caveRockMat.flatShading = true;   // cubes: flat facets, no rounded shading on the cave
     caveRockMat.side = THREE.FrontSide;
     // the cliff stone is pale and warm; the cave has to sit in the same family but darker,
     // or it reads as a pile of bread rolls on a green hill
@@ -2351,14 +2391,25 @@ function buildGrass(){
 const CH = 96;                                   // chunk size in world units
 const CHUNKS_PER_SIDE = Math.ceil(WORLD/CH);     // 17
 const CH_OFF = -WORLD/2;                         // chunk grid starts at -HALF
-const LOD0_R = 190, LOD1_R = 400, LOD2_R = 540;  // terrain detail rings
+// VOXEL must be declared before this line: it is read at module level (a const in its TDZ
+// throws on typeof, and that killed the whole bundle for two builds)
+const VOXEL = !/[#&]smooth/.test(location.href);
+const VOX_H = 1.0;                                   // a true cube: 1 x 1 x 1 m, Minecraft's ratio
+                                                     // against a 1.8 m hunter                                   // one block high: the height SNAPS to whole
+                                                     // blocks, so a gentle slope steps instead of
+                                                     // reading as a smooth ramp
+const LOD0_R = VOXEL ? 56 : 190, LOD1_R = VOXEL ? 180 : 400, LOD2_R = 540;  // terrain detail rings
+// Minecraft's block is one metre and its player is under two blocks tall. At 3 m blocks the hunter
+// was shorter than one block, and that ratio is what said "blocky low-poly" instead of Minecraft.
 const PROP_R = 360, PROP_NEAR_R = 250, GRASS_R = 95;
 const SCATTER_R = 110;  // real rocks, dead wood and undergrowth only where they read
 // A real tree inside this radius, an imposter atlas beyond it. At 5 m the swap landed in the
 // middle of the frame and the imposter's atlas cell read as huge flat green plates at 8 m,
 // which is what the player sees when he walks towards a tree. The near ring now reaches far
 // enough that the swap happens where a whole tree is only a few pixels wide.
-const IMP_R = 16;
+// VOXEL: a photoreal tree atlas quad inside 16 m was the big smooth pine standing in the foreground
+// of the frame. Blocks only start where the tree is small enough not to matter.
+const IMP_R = VOXEL ? 115 : 16;
 const BILL_R = 150;   // past this a tree is two crossed cards, not a trunk and 10 leaf cards
 const KID_R = 80;     // saplings and undergrowth only right around the player
 
@@ -2666,8 +2717,11 @@ function terrainColorAt(x, z, h, slope, out){
 
   // river bed and bank
   const ri = riverInfo(x,z);
-  if(ri.d < ri.hw+3.0){ out.lerp(C_SAND, 0.40*(1-Math.min(1,(ri.d-ri.hw)/3.0))); }
-  if(ri.d < ri.hw+1.4){ const wk=1-Math.min(1,(ri.d-ri.hw)/1.4); out.lerp(C_WET, 0.55*wk*wk); }
+  // a 3 m sand band on both sides turned the whole river valley into bare tan voxel steps -
+  // it read as a quarry, not a forest river. Sand is a narrow strip at the water's edge now;
+  // the slopes above it are whatever the meadow is, which is grass.
+  if(ri.d < ri.hw+1.2){ out.lerp(C_SAND, 0.40*(1-Math.min(1,(ri.d-ri.hw)/1.2))); }
+  if(ri.d < ri.hw+0.9){ const wk=1-Math.min(1,(ri.d-ri.hw)/0.9); out.lerp(C_WET, 0.55*wk*wk); }
   if(ri.d < ri.hw+0.9){ out.lerp(C_BED, 0.8); }
 
   // cave scree
@@ -2712,6 +2766,7 @@ function terrainColorAt(x, z, h, slope, out){
 
 // ---------- terrain chunk ----------
 function buildChunkTerrainMesh(cx, cz, segs){
+  if(VOXEL) return buildChunkVoxelMesh(cx, cz, segs);
   const x0 = cx*CH+CH_OFF, z0 = cz*CH+CH_OFF;
   const geo = new THREE.PlaneGeometry(CH, CH, segs, segs);
   geo.rotateX(-Math.PI/2);
@@ -2752,6 +2807,96 @@ function buildChunkTerrainMesh(cx, cz, segs){
   m.position.set(x0+CH/2, 0, z0+CH/2);
   m.receiveShadow = true;
   m.frustumCulled = true;
+  return m;
+}
+
+// ---------- voxel terrain ----------
+// The world stays the same height field; what changes is how it is DRAWN: the surface is cut
+// into cubes of one cell, every cell flat at a quantised height, with a wall wherever the
+// neighbour block is lower. Flat colour per block, no textures. #smooth in the address gives
+// the old interpolated surface back for an A/B.
+const VOX_CELL0 = 3.0;                               // near block width; the far LODs use their own
+function voxGround(x, z){ return Math.floor(terrainHeight(x, z)/VOX_H)*VOX_H; }
+
+const VOX_MAT = new THREE.MeshStandardMaterial({vertexColors:true, flatShading:true,
+  roughness:1.0, metalness:0.0});
+VOX_MAT.envMapIntensity = 0.35;
+
+function buildChunkVoxelMesh(cx, cz, segs){
+  const x0 = cx*CH+CH_OFF, z0 = cz*CH+CH_OFF;
+  const cell = CH/segs, N = segs;
+  const G = N+3;                                     // one cell of margin, so the border walls match
+  const H = new Float32Array(G*G);
+  for(let j=0;j<G;j++) for(let i=0;i<G;i++){
+    const x = x0 + (i-1)*cell, z = z0 + (j-1)*cell;
+    H[j*G+i] = Math.floor(terrainHeight(x, z)/VOX_H)*VOX_H;
+  }
+  const hAt = (i,j)=>H[(j+1)*G + (i+1)];
+  // SLOPE FROM THE LANDFORM, NOT FROM THE BLOCKS. Slope was measured on the drawn heights one
+  // cell apart: a single 1 m step is a gradient of 1.0, so every voxel bank in the world measured
+  // as a vertical face and took the rock colour (that is why the river valley read as a quarry and
+  // why raising the rock threshold changed nothing). Blur the heights over 5 m and take the
+  // gradient of that: a 20 degree bank reads as a bank, a real cliff still reads as a cliff.
+  const HS = new Float32Array(G*G);
+  for(let j=0;j<G;j++) for(let i=0;i<G;i++){
+    let s=0;
+    for(let dj=-2;dj<=2;dj++) for(let di=-2;di<=2;di++){
+      const ii=Math.max(0,Math.min(G-1,i+di)), jj=Math.max(0,Math.min(G-1,j+dj));
+      s += H[jj*G+ii];
+    }
+    HS[j*G+i] = s/25;
+  }
+  const hsAt = (i,j)=>{ const ii=Math.max(-1,Math.min(N+1,i)), jj=Math.max(-1,Math.min(N+1,j));
+                        return HS[(jj+1)*G + (ii+1)]; };
+  const pos = [], col = [];
+  const c = new THREE.Color();
+  const ox = x0+CH/2, oz = z0+CH/2;                   // the mesh sits at the chunk centre
+  function quad(ax,ay,az, bx,by,bz, qx,qy,qz, dx,dy,dz, cc){
+    pos.push(ax,ay,az, bx,by,bz, qx,qy,qz,  ax,ay,az, qx,qy,qz, dx,dy,dz);
+    for(let k=0;k<6;k++) col.push(cc[0], cc[1], cc[2]);
+  }
+  for(let j=0;j<N;j++) for(let i=0;i<N;i++){
+    const xa = x0+i*cell, za = z0+j*cell, xb = xa+cell, zb = za+cell;
+    const h = hAt(i,j);
+    const mx = x0+(i+0.5)*cell, mz = z0+(j+0.5)*cell;
+    const dxs = (hsAt(i+2,j)-hsAt(i-2,j))/(4*cell), dzs = (hsAt(i,j+2)-hsAt(i,j-2))/(4*cell);
+    const slope = Math.min(1, Math.sqrt(dxs*dxs+dzs*dzs)*0.72);
+    terrainColorAt(mx, mz, h, slope, c);
+    // MINECRAFT-BRIGHT: Garo's direction is square and BRIGHT. The naturalistic grade this world
+    // was built with is the opposite of that, so the block colour is pushed up in saturation and
+    // value here, at the one place the voxel surface takes its colour from.
+    {
+      const l = 0.2126*c.r + 0.7152*c.g + 0.0722*c.b;
+      c.r = Math.min(1, (c.r + (c.r-l)*0.62) * 1.34);
+      c.g = Math.min(1, (c.g + (c.g-l)*0.62) * 1.34);
+      c.b = Math.min(1, (c.b + (c.b-l)*0.62) * 1.34);
+    }
+    // two blocks of the same grass are not the same grass
+    const nz = ((i*73856093) ^ (j*19349663)) & 255;
+    const kk = 0.78 + (nz/255)*0.36;                 // strong enough that neighbouring blocks read
+                                                     // as different blocks, not as noise
+    const cc = [c.r*kk, c.g*kk, c.b*kk];
+    // block side faces were tinted (0.74, 0.66, 0.56) - a strong warm bias that turned every
+    // vertical face tan. Sides are the same material in shade now, with only a little warmth.
+    const wall = [cc[0]*0.84, cc[1]*0.83, cc[2]*0.78];
+    // top
+    quad(xa-ox,h,zb-oz,  xb-ox,h,zb-oz,  xb-ox,h,za-oz,  xa-ox,h,za-oz, cc);
+    // walls, only where the neighbour block stands lower
+    const hx0 = hAt(i-1,j), hx1 = hAt(i+1,j), hz0 = hAt(i,j-1), hz1 = hAt(i,j+1);
+    if(hx0 < h-0.01) quad(xa-ox,hx0,za-oz,  xa-ox,hx0,zb-oz,  xa-ox,h,zb-oz,  xa-ox,h,za-oz, wall);
+    if(hx1 < h-0.01) quad(xb-ox,hx1,zb-oz,  xb-ox,hx1,za-oz,  xb-ox,h,za-oz,  xb-ox,h,zb-oz, wall);
+    if(hz0 < h-0.01) quad(xb-ox,hz0,za-oz,  xa-ox,hz0,za-oz,  xa-ox,h,za-oz,  xb-ox,h,za-oz, wall);
+    if(hz1 < h-0.01) quad(xa-ox,hz1,zb-oz,  xb-ox,hz1,zb-oz,  xb-ox,h,zb-oz,  xa-ox,h,zb-oz, wall);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, VOX_MAT);
+  m.position.set(ox, 0, oz);
+  m.receiveShadow = true;
+  m.frustumCulled = true;
+  m.name = 'terrain';
   return m;
 }
 
@@ -2844,6 +2989,9 @@ function buildChunkProps(cx, cz, dist, px, pz){
   const x0 = cx*CH+CH_OFF, z0 = cz*CH+CH_OFF;
   const near = dist < PROP_NEAR_R;
   const detail = dist < LOD0_R ? 1 : 0;
+  // the tree LOD is per TREE, not per chunk: a chunk whose centre is far away can still hold the
+  // pine that fills a third of the frame, and that pine was coming out smooth
+  const treeDetail = (x, z)=> (VOXEL && Math.hypot(x-px, z-pz) < 70) ? 1 : detail;
   const w = regionAt(x0+CH/2, z0+CH/2);
   let treeD = 0; for(const r of REGIONS){ if(r.name!=='coast') treeD += (w[r.name]||0)*r.treeD; }
   let kind = 'conifer';
@@ -2855,7 +3003,9 @@ function buildChunkProps(cx, cz, dist, px, pz){
   // DENSITY: 230 tries per chunk read as a field with trees dotted in it - the player could
   // see twenty metres in every direction and the work on each tree was never seen up close.
   // 520 tries, a lower grove threshold and a softer clearing rule fill the 10-30 m band.
-  const treeTries = Math.round(520*treeD);
+  // VOXEL: a cube tree is a fat silhouette, so the same density reads as a wall of blocks. Fewer,
+  // bigger trees read as a Minecraft forest.
+  const treeTries = Math.round((VOXEL ? 300 : 520)*treeD);
   const planted = [];
   for(let i=0;i<treeTries;i++){
     const x = x0 + rnd()*CH, z = z0 + rnd()*CH;
@@ -2887,13 +3037,18 @@ function buildChunkProps(cx, cz, dist, px, pz){
     const k = rnd() < 0.52 ? 'oak' : 'birch';
     const rot = rnd()*Math.PI*2;
     const dcam = Math.hypot(x-px, z-pz);
-    if(billAll || dcam > IMP_R){
+    if(VOXEL){
+      // the blocky look is the whole world now: a tree past 70 m is a cheaper cube tree, never an
+      // atlas quad and never a card. That is what was leaving mottled brown cards hanging in the sky.
+      addTree(parts, cards, x, h, z, sca, rot, k, dcam > 70 ? 2 : 1, treeRng(x,z,1));
+      colliders.push({x:x, z:z, r:(k==='pine'?0.34:0.44)*sca});
+    } else if(billAll || dcam > IMP_R){
       const sp = big ? pickTreeSpecies(kind, treeRng(x,z,7)) : (rnd()<0.5 ? 'pine_sap' : 'fir_sap');
       const sz = impSize(sp, sca, treeRng(x,z,1));
       (imps[sz.key] = imps[sz.key] || []).push({x:x, y:h, z:z, w:sz.w, h:sz.h, yaw:rot, tint:sz.tint});
       colliders.push({x:x, z:z, r:sz.r});
     } else {
-      const r = addTree(parts, cards, x, h, z, sca, rot, k, detail, treeRng(x,z,1));
+      const r = addTree(parts, cards, x, h, z, sca, rot, k, treeDetail(x,z), treeRng(x,z,1));
       fullTrees++;
       if(k === 'birch') birches.push({x:x, z:z, sca:sca});
       // a canopy casts nothing (leaf cards stay out of the shadow pass), so a soft
@@ -3122,6 +3277,10 @@ function buildChunkProps(cx, cz, dist, px, pz){
         const x = x0 + rnd()*CH, z = z0 + rnd()*CH;
         const h = groundAt(x,z);
         if(h < SEA_Y+0.8) continue;
+        // the chunk's ground function is only valid inside its own chunk; a prop that read a stale
+        // grid got a height hundreds of metres out and its instance was drawn in the sky. Compare
+        // against the analytic surface and drop anything that disagrees by more than a step.
+        if(!isFinite(h) || Math.abs(h - terrainHeight(x,z)) > 3) continue;
         if(riverInfo(x,z).d < RIVER_HW+1.0) continue;
         if(trailDist(x,z) < 2.2) continue;
         if(opts.slope && Math.abs(groundAt(x+2,z)-h) + Math.abs(groundAt(x,z+2)-h) < opts.slope) continue;
@@ -3132,12 +3291,13 @@ function buildChunkProps(cx, cz, dist, px, pz){
         if(s > (opts.coll||99)) colliders.push({x:x, z:z, r:s*(opts.collR||0.45)});
       }
     };
-    // boulders through the meadow and the wood
-    put('rock_09', 2, 0.9, 2.6, {coll:1.2, collR:0.55, tilt:0.10});
-    put('rock_moss_set_01', 2, 0.8, 2.0, {coll:1.1, collR:0.50, tilt:0.10});
-    put('sand_rocks_small_01', 4, 0.35, 1.0, {tilt:0.14});
+    // boulders through the meadow and the wood - Garo's voxel rock set now: rock_s 54,
+    // rock_m 150, rock_l 302, rock_xl 424 triangles, against the 4,200-8,200 the old scans cost
+    put('rock_m', 2, 0.9, 2.6, {coll:1.2, collR:0.55, tilt:0.10});
+    put('rock_l', 2, 0.8, 2.0, {coll:1.1, collR:0.50, tilt:0.10});
+    put('rock_s', 4, 0.35, 1.0, {tilt:0.14});
     // cliff faces only on ground steep enough to carry them
-    if((w.mountain||0) > 0.25 || (w.caves||0) > 0.4) put('rock_face_02', 1, 2.0, 5.0, {coll:2.0, collR:0.5, slope:0.8, tilt:0.05});
+    if((w.mountain||0) > 0.25 || (w.caves||0) > 0.4) put('rock_xl', 1, 2.0, 5.0, {coll:2.0, collR:0.5, slope:0.8, tilt:0.05});
     // dead wood
     put('dead_tree_trunk', 2, 2.2, 5.0, {coll:1.6, collR:0.35, tilt:0.24});
     put('dead_tree_trunk_02', 1, 2.0, 4.4, {coll:1.6, collR:0.35, tilt:0.24});
@@ -3234,7 +3394,10 @@ function gridGroundFn(x0, z0, segs){
     const u = fx-i, v = fz-j;
     const ci = Math.max(0, Math.min(segs-1, i)), cj = Math.max(0, Math.min(segs-1, j));
     const h00 = H[cj*N+ci], h10 = H[cj*N+ci+1], h01 = H[(cj+1)*N+ci], h11 = H[(cj+1)*N+ci+1];
-    return (h00*(1-u)+h10*u)*(1-v) + (h01*(1-u)+h11*u)*v;
+    const hh = (h00*(1-u)+h10*u)*(1-v) + (h01*(1-u)+h11*u)*v;
+    // on the voxel surface everything stands on a block top: a tree placed on the smooth field
+    // would hang in the air above the cubes, which is the whole class of bug this removes
+    return VOXEL ? Math.floor(hh/VOX_H)*VOX_H : hh;
   };
 }
 function meshGroundFn(mesh){
@@ -3270,7 +3433,7 @@ const World = {
   makeChunk(cx,cz,dist){
     const g = new THREE.Group();
     const lod = this.lodFor(dist);
-    const segs = lod===0? 24 : lod===1? 10 : 4;   // finer near the player: flat-shaded face edges were reading as hairlines on the grass
+    const segs = VOXEL ? (lod===0? 96 : lod===1? 40 : 16) : (lod===0? 24 : lod===1? 10 : 4);   // finer near the player: flat-shaded face edges were reading as hairlines on the grass
     const _terMesh = buildChunkTerrainMesh(cx,cz,segs);
     g.add(_terMesh);
     // standing water in the swamp: a flat sheet at the water table, hidden by any land above it
@@ -4552,8 +4715,89 @@ function treeRng(x, z, salt){
   return mulberry32(((Math.round(x*97) * 73856093) ^ (Math.round(z*97) * 19349663) ^ ((salt||0)*2654435761)) >>> 0);
 }
 
+// ---------- blocky trees ----------
+// A smooth pine filling three quarters of the frame is what stops a voxel world reading as
+// voxel, so when VOXEL is on every tree is built from cubes: a square trunk of blocks and a
+// crown of leaf blocks on a lattice. Flat colour per block, no cards, no billboards up close.
+const G_CUBE = new THREE.BoxGeometry(1, 1, 1);
+const VOX_BLK = 1.35;                                  // leaf block edge, metres, before tree scale
+
+function voxCube(parts, x, y, z, s, color, jitter, rotY){
+  pushPart(parts, G_CUBE, x, y, z, 0, rotY || 0, 0, s, s, s, color, jitter === undefined ? 0.15 : jitter);
+}
+
+function buildVoxTree(parts, cards, x, y, z, sca, rotY, detail, rnd, kind){
+  const BLK = VOX_BLK*sca;
+  // detail 2 = a cheap cube tree for the middle distance: a few big blocks, no cards. Every tree in
+  // the world is blocks now, so there is no smooth or billboard path left to show debris.
+  if(detail === 2){
+    const Hc = (kind==='pine'||kind==='conifer') ? (7.5+rnd()*2.0)*sca : (5.0+rnd()*1.6)*sca;
+    const bc = (kind==='pine'||kind==='conifer') ? 0x5c3a20 : (kind==='birch' ? 0x9a9682 : 0x584a34);
+    const lc = (kind==='pine'||kind==='conifer') ? 0x2b5c22 : (kind==='birch' ? 0x447a24 : 0x3a6f20);
+    voxCube(parts, x, y + Hc*0.30, z, BLK*1.1, bc, 0.14, rotY);
+    voxCube(parts, x, y + Hc*0.80, z, BLK*0.9, bc, 0.14, rotY);
+    voxCube(parts, x, y + Hc*0.95, z, BLK*1.5, lc, 0.18);
+    voxCube(parts, x + BLK*0.8, y + Hc*0.80, z, BLK*1.1, lc, 0.18);
+    voxCube(parts, x - BLK*0.8, y + Hc*0.84, z, BLK*1.1, lc, 0.18);
+    voxCube(parts, x, y + Hc*0.80, z + BLK*0.8, BLK*1.1, lc, 0.18);
+    voxCube(parts, x, y + Hc*0.80, z - BLK*0.8, BLK*1.1, lc, 0.18);
+    return 0.42*sca;
+  }
+  const pine = (kind === 'pine' || kind === 'conifer');
+  const dead = (kind === 'dead');
+  const birch = (kind === 'birch');
+  const H = (pine ? (7.6 + rnd()*2.4) : birch ? (6.6 + rnd()*1.4) : (4.6 + rnd()*1.8)) * sca;
+  const barkCol = pine ? 0x5c3a20 : birch ? 0x9a9682 : 0x584a34;   // darker wood: pale bark read as white cubes   // birch was near-white and read as a white cube
+  const leafCol = pine ? 0x2b5c22 : birch ? 0x447a24 : 0x3a6f20;   // vivid but not neon: the last pass was lime
+  // trunk: a square column of blocks, one block wide, snapped to the block grid
+  const trunkW = BLK*0.92;                              // one block wide, like a Minecraft trunk
+  let yy = y, ti = 0;
+  while(yy < y + H*(dead ? 0.9 : 0.62)){
+    voxCube(parts, x, yy + BLK*0.5, z, Math.max(BLK*0.55, trunkW), barkCol, 0.14, rotY);
+    yy += BLK; ti++;
+    if(ti > 14) break;
+  }
+  if(dead){
+    // a bare trunk with two stub limbs: still cubes, still grey wood
+    for(let i=0;i<2;i++){
+      const a = rotY + i*2.4 + rnd();
+      const ly = y + H*(0.45 + 0.25*i);
+      for(let k=1;k<=2;k++){
+        voxCube(parts, x + Math.sin(a)*BLK*k*0.8, ly + BLK*0.25*k, z + Math.cos(a)*BLK*k*0.8,
+                BLK*0.5, barkCol, 0.14, a);
+      }
+    }
+    return 0.42*sca;
+  }
+  // crown: tiers of leaf blocks on a lattice, ragged at the edge
+  const tiers = pine ? 4 : 2;
+  const topF = pine ? 1.0 : 0.86;
+  for(let t=0;t<tiers;t++){
+    const f = t/(tiers-1);
+    const ty = y + H*(pine ? (0.24 + 0.74*f) : (0.55 + 0.34*f));
+    const rad = (pine ? (2.5 - 2.05*f) : (2.2 - 1.35*f))*sca;
+    const n = Math.max(1, Math.round(rad/(BLK*1.15)));
+    for(let i=-n;i<=n;i++) for(let j=-n;j<=n;j++){
+      const px = x + i*BLK, pz = z + j*BLK;
+      const d = Math.hypot(px - x, pz - z);
+      if(d > rad) continue;
+      if(d > rad - BLK*0.55 && rnd() < 0.45) continue;   // ragged edge, not a disc
+      if(!pine && f > 0.8 && Math.abs(i) === n && Math.abs(j) === n) continue;
+      const yy2 = ty + (rnd()-0.5)*0.10*sca;
+      voxCube(parts, px, yy2, pz, BLK*0.94, leafCol, 0.20);
+    }
+  }
+  // a cap block so the top is a block, not a hole
+  if(!pine) voxCube(parts, x, y + H*(0.55 + 0.34*topF) + BLK*0.5, z, BLK*0.9, leafCol, 0.18);
+  return (pine ? 0.34 : 0.44)*sca;
+}
+
 // kept as the one entry point the chunk builder calls
 function addTree(parts, cards, x, y, z, sca, rotY, kind, detail, rnd){
+  // only the near trees are cube-built: the far ones keep the cheap builder (and their billboards),
+  // or a chunk spends a second building blocks nobody can resolve
+  if(typeof VOXEL !== 'undefined' && VOXEL && detail && kind !== 'stump' && kind !== 'log')
+    return buildVoxTree(parts, cards, x, y, z, sca, rotY, detail, rnd, kind);
   if(kind === 'pine' || kind === 'conifer') return buildPine(parts, cards, x, y, z, sca, rotY, detail, rnd);
   if(kind === 'birch') return buildBirch(parts, cards, x, y, z, sca, rotY, detail, rnd);
   if(kind === 'dead')  return buildDead(parts, cards, x, y, z, sca, rotY, detail, rnd);
@@ -5008,11 +5252,37 @@ function scatterRockMat(){
   _scatterRock.color = new THREE.Color(0.44, 0.43, 0.39);
   _scatterRock.roughness = 0.95; _scatterRock.metalness = 0.0;
   _scatterRock.needsUpdate = true;
+  syncScatterRock();
   return _scatterRock;
+}
+// The clone is made the first time a chunk builds, which is BEFORE applySurfaces() binds the rock
+// textures - so every scatter rock shipped with hasMap false and hasNormalMap false. A flat grey
+// with no albedo and no normal under a bright sun reads as a pale plate at a hundred metres, which
+// is why the white blobs never went away. This copies the maps across once they exist.
+function syncScatterRock(){
+  if(!_scatterRock || typeof ROCK_MAT === 'undefined' || !ROCK_MAT) return;
+  _scatterRock.map = ROCK_MAT.map || null;
+  _scatterRock.normalMap = ROCK_MAT.normalMap || null;
+  _scatterRock.roughnessMap = ROCK_MAT.roughnessMap || null;
+  if(ROCK_MAT.normalScale) _scatterRock.normalScale.copy(ROCK_MAT.normalScale);
+  _scatterRock.envMapIntensity = ROCK_MAT.envMapIntensity;
+  _scatterRock.needsUpdate = true;
+  window.__scatterRockSync = { map: !!_scatterRock.map, nor: !!_scatterRock.normalMap };
 }
 
 function scatterMesh(key, list){
   if(!list || !list.length) return null;
+  // belt and braces: an instance whose placement is not on the island, or whose height is not a
+  // height, is dropped. A stray instance projects into the sky and reads as debris in a still frame.
+  // A placement whose height is not the ground height at that spot is not a prop, it is a bad read
+  // from a chunk grid that did not cover the point. Those drew as slabs hanging in the sky.
+  list = list.filter(b=>{
+    if(!b || !isFinite(b.x) || !isFinite(b.y) || !isFinite(b.z)) return false;
+    if(Math.abs(b.x) > 900 || Math.abs(b.z) > 900) return false;
+    const g = terrainHeight(b.x, b.z);
+    return isFinite(g) && Math.abs(b.y - g) <= 4;
+  });
+  if(!list.length) return null;
   if(!SCATTER_GEO[key]){
     const g = loadAsset(key, {fresh:true});
     mergeStaticParts(g);
@@ -5022,21 +5292,44 @@ function scatterMesh(key, list){
     // the mesh arrives in its own metres; normalise it so a placement's `s` means
     // "this tall in metres" for every asset, whatever the author modelled it at
     const bb = new THREE.Box3().setFromObject(g);
-    const hh = Math.max(0.001, bb.max.y - bb.min.y);
-    // normalise to a unit height with the base on y=0, so a placement's `s` is the
-    // height in metres and nothing ends up half-buried
+    // A normalisation of 1/height blows an asset up when its bounding box is degenerate: one rock
+    // export measured a height of about zero, so 1/hh was in the thousands and its instances landed
+    // hundreds of metres in the air, far outside the island. That is the floating-slab debris, and it
+    // is also the thirty stray props from the earlier probe. Clamp the divisor, and centre the asset
+    // on its own placement in x and z as well as putting its base on y=0.
+    const hh = Math.max(0.25, Math.min(20, bb.max.y - bb.min.y));
+    const cx0 = (bb.max.x + bb.min.x)*0.5, cz0 = (bb.max.z + bb.min.z)*0.5;
     const norm = new THREE.Matrix4().makeScale(1/hh, 1/hh, 1/hh)
-      .multiply(new THREE.Matrix4().makeTranslation(0, -bb.min.y, 0));
+      .multiply(new THREE.Matrix4().makeTranslation(-cx0, -bb.min.y, -cz0));
+    // THEN CHECK IT. The arithmetic above is only correct if the asset's own bounding box is what
+    // the exporter claimed: one rock export arrives with a box that does not contain its geometry,
+    // so the "base on y=0" offset missed by hundreds of metres and its instances were drawn in the
+    // sky. Measure where the normalised asset actually lands and correct for the difference.
+    const bb2 = bb.clone().applyMatrix4(norm);
+    norm.premultiply(new THREE.Matrix4().makeTranslation(
+      -(bb2.max.x + bb2.min.x)*0.5, -bb2.min.y, -(bb2.max.z + bb2.min.z)*0.5));
     // a couple of the rock exports arrive without their albedo bound, which renders
     // them as white blobs; every rock in this world shares the scanned rock material
     const rockMat = (key.indexOf('rock') === 0 || key.indexOf('sand_rock') === 0) ? scatterRockMat() : null;
-    SCATTER_GEO[key] = meshes.map(src=>({
-      geo:src.geometry.clone(),
-      // rock-type props always take the scanned rock material: at least one of these
-      // exports carries a pale, near-white albedo and reads as a white slab in a wood
-      mat: nearFadePatch(rockMat || src.material),
-      mw:new THREE.Matrix4().multiplyMatrices(norm, src.matrixWorld.clone())
-    }));
+    SCATTER_GEO[key] = meshes.map(src=>{
+      // Normalise from the GEOMETRY's own box, not the object's: one of these exports reports an
+      // object box that does not contain its geometry, and a rock normalised against the wrong box
+      // came out hundreds of metres across, sitting on the ground with its top in the sky - the
+      // "floating slab" in every frame. Geometry box in, unit-height box out, base on y=0.
+      src.geometry.computeBoundingBox();
+      const mw0 = new THREE.Matrix4().multiplyMatrices(norm, src.matrixWorld.clone());
+      const gb = src.geometry.boundingBox.clone().applyMatrix4(mw0);
+      const hgt = Math.max(0.25, Math.min(20, gb.max.y - gb.min.y));
+      const fix = new THREE.Matrix4().makeScale(1/hgt, 1/hgt, 1/hgt).multiply(
+        new THREE.Matrix4().makeTranslation(-(gb.max.x+gb.min.x)*0.5, -gb.min.y, -(gb.max.z+gb.min.z)*0.5));
+      return {
+        geo:src.geometry.clone(),
+        // rock-type props always take the scanned rock material: at least one of these
+        // exports carries a pale, near-white albedo and reads as a white slab in a wood
+        mat: nearFadePatch(rockMat || src.material),
+        mw:fix.multiply(mw0)
+      };
+    });
   }
   const parts = SCATTER_GEO[key];
   const out = [];
@@ -5046,6 +5339,10 @@ function scatterMesh(key, list){
       const b = list[i];
       _m4.compose(_tr.set(b.x, b.y, b.z), _q.setFromEuler(_eu.set(b.rx||0, b.ry||0, b.rz||0)), _sc.setScalar(b.s));
       _m4.premultiply(p.mw);
+      // The placement IS the position. Whatever offset the asset's normalisation carries, a prop is
+      // drawn at the point it was placed: a bad offset here is what put rock instances hundreds of
+      // metres up, which is the slab in the sky in every frame.
+      _m4.elements[12] = b.x; _m4.elements[13] = b.y; _m4.elements[14] = b.z;
       inst.setMatrixAt(i, _m4);
     }
     inst.instanceMatrix.needsUpdate = true;
@@ -5141,7 +5438,7 @@ function gfPlace(px, pz){
   // the far field was clumped: the budget was being spent where it cannot be seen.
   const u = R(), rad = r*Math.pow(u, 0.87), a = R()*Math.PI*2;
   const x = px + Math.cos(a)*rad, z = pz + Math.sin(a)*rad;
-  const h = terrainHeight(x, z);
+  const h = (typeof voxGround === 'function') ? voxGround(x, z) : terrainHeight(x, z);
   // clear of the waterline by more than a step: grass at 0.55 m above sea level still
   // stood in the sea where the shelf is shallow, which read as a broken water plane
   if(h < SEA_Y + 1.35) return;
@@ -5235,7 +5532,7 @@ function updateContactDark(px, pz){
     if(c.r < 0.34) continue;
     const d=Math.hypot(c.x-px, c.z-pz);
     if(d > 44) continue;
-    const h=terrainHeight(c.x, c.z);
+    const h=(typeof voxGround === 'function') ? voxGround(c.x, c.z) : terrainHeight(c.x, c.z);
     if(h < SEA_Y + 0.4) continue;
     const s=c.r*2.7;
     _m4.compose(_tr.set(c.x, h+0.035, c.z), _q.setFromEuler(_eu.set(-Math.PI/2, 0, 0)), _sc.set(s, s, 1));
@@ -5246,6 +5543,9 @@ function updateContactDark(px, pz){
 }
 
 function grassFieldStep(px, pz){
+  // VOXEL: the grass cards were the last smooth-3D detail pasted on a blocky floor. Minecraft's
+  // grass is the block top itself, so the field is off and the ground shows its blocks.
+  if(typeof VOXEL !== 'undefined' && VOXEL) return;
   if(!GF.mesh){
     GF.mesh = new THREE.InstancedMesh(G_CARD, GRASS_CARD_MAT, GF.cap);
     GF.mesh.frustumCulled = false;
@@ -5378,7 +5678,71 @@ function _hairTex(base, hi){
   });
 }
 
+// ---------- the blocky hunter: hunter_voxel.glb ----------
+// The procedural figure was the last rounded thing in a world built from 1 m cubes, and he is in
+// the centre of every shot. The GLB replaces him whole: 384 triangles, 16 joints, four clips.
+function buildVoxHunter(){
+  const root = new THREE.Group();
+  scene.add(root);
+  const g = loadAsset('hunter_voxel', {fresh:true});
+  // the asset faces +Z; this game's forward is -Z (the old rifle barrel pointed at -Z), so the
+  // model is turned once here. Verified against a moving animal, not assumed.
+  g.rotation.y = Math.PI;
+  // HEIGHT: the asset loads 2.21 m tall, and this game's camera and collision were built around a
+  // 1.81 m character, so it is scaled to 1.81 m overall. The hat is inside that number.
+  {
+    const bb0 = new THREE.Box3().setFromObject(g);
+    const h0 = bb0.max.y - bb0.min.y;
+    if(h0 > 0.1) g.scale.multiplyScalar(1.81/h0);
+  }
+  root.add(g);
+  const anim = glbAnimator(g);
+  CHR.root = root; CHR.vox = true; CHR.body = g; CHR.anim = anim; CHR.voxGroup = g;
+  CHR.head = null; CHR.hips = null; CHR.chest = null; CHR.arms = null; CHR.legs = null;
+  const decal = new THREE.Mesh(
+    new THREE.CircleGeometry(0.46, 14),
+    new THREE.MeshBasicMaterial({color:0x1d2a16, transparent:true, opacity:0.30, depthWrite:false})
+  );
+  decal.rotation.x = -Math.PI/2;
+  decal.renderOrder = 1;
+  root.add(decal);
+  CHR.decal = decal;
+  // the rifle is a separate asset, parented to the right hand bone. The bone carries the rig's
+  // own scale, so the offset and scale are tunable at runtime rather than guessed once.
+  let hand = null;
+  g.traverse(o=>{ if(!hand && o.isBone && /hand[\s_-]?r$/i.test(o.name || '')) hand = o; });
+  CHR.voxHand = hand;
+  let rifle = null;
+  try{ rifle = loadAsset('rifle', {fresh:true}); }catch(e){ rifle = null; }
+  if(rifle){
+    // fit the rifle to the hand instead of guessing: scale it to a real 1.05 m length from its own
+    // bounding box and centre it on the bone, then tune the offset by eye in game
+    const bb = new THREE.Box3().setFromObject(rifle);
+    const sz = bb.getSize(new THREE.Vector3());
+    const len = Math.max(sz.x, sz.y, sz.z) || 1;
+    const s0 = 1.05/len;
+    const c = bb.getCenter(new THREE.Vector3());
+    // fitted in game, not by arithmetic: the hand bone's local axes are not aligned with the
+    // world, so the offset was solved by measuring how each local axis moves the rifle in world
+    // space and then solving for the offset that puts it in the hand, level, pointing forward
+    const tune = CHR.rifleTune = {s:s0, x:-0.4917, y:-0.0788, z:0.0357, rx:0.40, ry:0, rz:0};
+    CHR.applyRifleTune = function(){
+      rifle.scale.setScalar(tune.s);
+      rifle.position.set(tune.x, tune.y, tune.z);
+      rifle.rotation.set(tune.rx, tune.ry, tune.rz);
+    };
+    CHR.applyRifleTune();
+    (hand || g).add(rifle);
+    CHR.rifle = rifle;
+  }
+  CHR._clip = null;
+  anim.play('idle', {loop:true, fade:0.1});
+  return root;
+}
+
 function buildCharacter(){
+  // a blocky hunter replaces the whole procedural body when the asset is present
+  if(typeof _assetRow === 'function' && _assetRow('hunter_voxel')) return buildVoxHunter();
   const T = {
     coat:  _clothTex('#5b6a4a', '#2f3a26', '#8a9a72', 10),
     coat2: _clothTex('#45523a', '#242d1c', '#6f7d58', 8),
@@ -5411,15 +5775,19 @@ function buildCharacter(){
     parent.add(o); return o;
   };
   function box(w,h,d,mat,x,y,z,parent){ return mesh(new THREE.BoxGeometry(w,h,d), mat, parent, x,y,z); }
-  function cyl(rt,rb,h,seg,mat,x,y,z,parent){ return mesh(new THREE.CylinderGeometry(rt,rb,h,seg,1,false), mat, parent, x,y,z); }
+  // BLOCKY HUNTER: cylinders, capsules and spheres made a rounded figure standing in a world built
+  // from 1 m cubes. Every one of them is a box now - square limbs, square joints - so the player
+  // is the same visual language as the terrain. seg is kept in the signature so call sites do not
+  // change; it is unused.
+  function cyl(rt,rb,h,seg,mat,x,y,z,parent){ const w=Math.max(rt,rb)*2; return mesh(new THREE.BoxGeometry(w,h,w), mat, parent, x,y,z); }
   // a rounded limb segment whose TOP sits at the parent's origin and which runs DOWN
   function limb(r, len, mat, parent, x, y, z){
-    const g=new THREE.CapsuleGeometry(r, Math.max(0.02, len-2*r), 4, 12);
+    const g=new THREE.BoxGeometry(r*2, len, r*2);
     const o=mesh(g, mat, parent, x||0, (y===undefined? -len*0.5 : y), z||0);
     return o;
   }
   function ball(r, mat, parent, x,y,z, sx,sy,sz){
-    const o=mesh(new THREE.SphereGeometry(r, 14, 10), mat, parent, x,y,z);
+    const o=mesh(new THREE.BoxGeometry(r*2, r*2, r*2), mat, parent, x,y,z);
     if(sx||sy||sz) o.scale.set(sx||1, sy||1, sz||1);
     return o;
   }
@@ -5610,6 +5978,28 @@ function _swingLift(u){
 function updateCharacter(dt, moving, spd){
   if(!CHR.root) return;
   CHR.t += dt;
+  CHR.aim = CHR.aimTarget;
+  if(CHR.vox){
+    // clips instead of a procedural cycle: idle, walk, run, and Gun_Shoot held on its last
+    // frame while aiming, replayed from the top when a shot goes off
+    const aimT = CHR.aim || 0;
+    const rec = (typeof WPN !== 'undefined') ? WPN.recoil : 0;
+    const want = CHR.freezeClip || (aimT > 0.35 ? 'shoot' : (moving ? ((spd||0) > 3.4 ? 'run' : 'walk') : 'idle'));
+    if(want !== CHR._clip){
+      CHR._clip = want;
+      if(want === 'shoot') CHR.anim.play('shoot', {loop:false, clamp:true, time:0});
+      else CHR.anim.play(want, {loop:true, fade:0.12});
+    }
+    if(rec > 0.05 && !(CHR._lastRec > 0.05) && CHR._clip === 'shoot'){
+      CHR.anim.play('shoot', {loop:false, clamp:true, time:0});
+    }
+    CHR._lastRec = rec;
+    if(CHR.decal){
+      const yw = CHR.root.rotation.y, dx = 0.26, dz = -0.20;
+      CHR.decal.position.set(dx*Math.cos(yw) - dz*Math.sin(yw), 0.035, dx*Math.sin(yw) + dz*Math.cos(yw));
+    }
+    return;
+  }
   const targetWalk = moving? 1 : 0;
   CHR.walk += (targetWalk - CHR.walk) * Math.min(1, dt*9);
   if(moving) CHR.phase += dt * charCycleOmega(spd);
@@ -5715,6 +6105,7 @@ function _l3(o, a, b, t){
 }
 function applyAimPose(t){
   if(!CHR.rifle) return;
+  if(CHR.vox) return;             // the Gun_Shoot clip owns the aim pose
   const rec = (typeof WPN !== 'undefined') ? WPN.recoil : 0;
   _l3(CHR.rifle.position, [0.04,0.26,-0.12], [0.17,0.44,-0.16], t);
   _l3(CHR.rifle.rotation, [0.10,1.06,-0.12], [0.0,0.05,0.0], t);
@@ -5911,7 +6302,7 @@ function updatePlayer(dt){
   }
 
   // vertical: ground follow + jump + gravity
-  const ground = terrainHeight(player.x, player.z);
+  const ground = (typeof voxGround === 'function') ? voxGround(player.x, player.z) : terrainHeight(player.x, player.z);
   if(jumpPressed && player.onGround && !player.dead){
     player.vy = 6.4; player.onGround=false;
   }
@@ -6156,6 +6547,7 @@ function startReload(){
 
 const _aimDir = new THREE.Vector3();
 function fire(){
+  if(typeof CAMP !== 'undefined' && CAMP.open) return false;      // the camp screen owns the frame
   if(typeof player !== 'undefined' && player.dead) return false;   // the dead do not shoot
   if(WPN.reloadT > 0 || WPN.cool > 0) return false;
   if(WPN.mag <= 0){ startReload(); return false; }
@@ -6222,6 +6614,7 @@ function fire(){
     }
   }
   if(typeof animalsHearShot === 'function') animalsHearShot(player.x, player.z);
+  if(typeof beastsHearShot === 'function') beastsHearShot(player.x, player.z);
   if(h){
     let n = h.face
       ? h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize()
@@ -6763,6 +7156,8 @@ function animalsHearShot(px, pz){
     if(!a.alive) continue;
     const d = Math.hypot(a.x-px, a.z-pz);
     if(a.kind === 'rabbit' && d < 26 && a.state !== 'flee'){ a.state='flee'; a.burst=1.1; a.pause=0; }
+    // birds on the ground go up at a shot: the wood tells you where the shot landed
+    if(a.kind === 'bird' && d < 45 && a.state !== 'fly' && typeof _birdBurst === 'function') _birdBurst(a, px, pz);
   }
 }
 
@@ -6791,7 +7186,9 @@ function animalTakeHit(a, point){
   if(!a.alive) return false;
   a.hp--;
   if(a.hp <= 0){ a.alive = false; a.dead = 0; a.state = 'dead'; ANI.down++; updateScoreHud();
-    if(typeof huntOnKill==='function') huntOnKill(a); return true; }
+    if(typeof huntOnKill==='function') huntOnKill(a);
+    if(typeof campAward==='function') campAward(a);
+    return true; }
   if(a.kind === 'bear'){ a.state = 'chase'; }
   else { a.state = 'flee'; a.burst = 1.4; a.pause = 0; }
   return false;
@@ -6965,7 +7362,8 @@ function _hareAnim(a, dt){
 
 function updateScoreHud(){
   const s = document.getElementById('score');
-  if(s) s.textContent = 'DOWN ' + ANI.down + '   SHOTS ' + ANI.shots;
+  if(s) s.textContent = 'DOWN ' + ANI.down + '   SHOTS ' + ANI.shots +
+    (typeof campCash === 'function' ? '   ' + campCash() : '');
 }
 
 function updateAnimals(dt){
@@ -7222,6 +7620,8 @@ function hurtPlayer(dmg){
 const DEATH = { down: 2.6, count: 0 };
 
 function playerDie(){
+  // the run ends when he goes down: the result is what he did, not just that he died
+  if(typeof campRunEnd === 'function'){ try{ campRunEnd('DOWN'); }catch(e){} }
   if(typeof player === 'undefined' || player.dead) return;
   player.dead = true;
   player.hp = 0;
@@ -7247,7 +7647,7 @@ function playerRespawn(){
   player.vy = 0; player.onGround = true;
   const pt = (typeof huntRespawnPoint === 'function') ? huntRespawnPoint() : {x:SPAWN.x, z:SPAWN.z};
   player.x = pt.x; player.z = pt.z;
-  player.y = terrainHeight(pt.x, pt.z);
+  player.y = (typeof voxGround === 'function') ? voxGround(pt.x, pt.z) : terrainHeight(pt.x, pt.z);
   player.pitch = -0.05;
   if(typeof huntRespawnContract === 'function') huntRespawnContract();
   if(typeof WPN !== 'undefined'){ WPN.aim = 0; WPN.aimHeld = false; WPN.mag = WPN.magSize; WPN.reloadT = 0; WPN.cool = 0; }
@@ -7385,7 +7785,7 @@ function updateBeasts(dt){
       }
     }
     // the body follows the ground it stands on
-    const h = terrainHeight(a.x, a.z);
+    const h = (typeof voxGround === 'function') ? voxGround(a.x, a.z) : terrainHeight(a.x, a.z);
     a.group.position.y = h;
     a.y = h;
   }
@@ -7495,6 +7895,7 @@ function beastTakeHit(a, point){
     // a dead animal is a dead animal: the contract has to hear about it from here,
     // because this is the only place a rig can die
     if(typeof huntOnKill === 'function') huntOnKill(a);
+    if(typeof campAward === 'function') campAward(a);
     return true;
   }
   // wounded: it bleeds, and the trail is what lets the player follow it
@@ -7962,7 +8363,7 @@ function survivalUpdate(dt){
 // ---------- boot ----------
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({canvas:canvas, antialias:false, powerPreference:'high-performance'});
-renderer.setClearColor(0xd8dcd2, 1);
+renderer.setClearColor(0xa8cfee, 1);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -7970,7 +8371,7 @@ renderer.shadowMap.autoUpdate = false;   // refreshed on alternate frames
 let shFrame = 0;
 renderer.toneMapping = THREE.NoToneMapping;
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0xb9c8cf, 0.0060);   // haze matched to the HDRI horizon (see 10-tex.js)
+scene.fog = new THREE.FogExp2(0xb4d4ee, 0.0052);   // bright blue haze: Minecraft reads blue, not grey
 
 const camera = new THREE.PerspectiveCamera(72, 1, 0.08, 4200);
 
@@ -7996,7 +8397,7 @@ window.__getRS = ()=>RS;
 // Every albedo in the world was graded down to 0.14-0.24 saturation and the frame still
 // measured 0.63: the green is manufactured downstream, by a warm sun through ACES and
 // then the sRGB encode pulling the darks apart. So the cut happens where it is made.
-const POST = { on:true, k:0.15, rt:null, scene:null, cam:null, quad:null, w:0, h:0 };
+const POST = { on:true, k:0.03, rt:null, scene:null, cam:null, quad:null, w:0, h:0 };   // the desat pass was fighting the bright palette
 function postInit(){
   POST.scene = new THREE.Scene();
   POST.cam = new THREE.OrthographicCamera(-1,1,1,-1,0,1);
@@ -9177,6 +9578,7 @@ function applySurfaces(){
     for(const t of [TEX.rock_diff, TEX.rock_nor, TEX.rock_arm]) if(t) t.repeat.set(1.6, 1.6);
     ROCK_MAT.envMapIntensity = 0.4;
     ROCK_MAT.needsUpdate = true;
+    if(typeof syncScatterRock === 'function') syncScatterRock();   // the scatter rocks are a clone made before these maps existed
   }
   bootEnvironment();
   placeRealRocks();
@@ -9287,6 +9689,408 @@ function placeRealRocks(){
   }
 }
 
+
+// ---------- CAMP: the loop. Hunt, earn, buy the next rifle, hunt again ----------
+// The preparation screen is a DOM overlay and every interaction on it is a tap on a row that
+// is already in the frame, so the phone keeps the controls it has: no new touch scheme.
+// The chart is drawn from the same terrainHeight() the world is built from, so the shape is
+// the real island, and the target is deliberately wobbled off the anchor: the map gets you
+// to the right ground, the last few metres are the hunt.
+const CAMP = {
+  KEY: 'garoForestCamp.v1',
+  money: 0, tier: 0, open: false, hintT: 0,
+  tiers: [
+    { name:'RIFLE MK I',  mag:6, reload:1.80, price:0,   desc:'6 rounds \u00b7 1.80 s reload' },
+    { name:'RIFLE MK II', mag:8, reload:1.15, price:400, desc:'8 rounds \u00b7 1.15 s reload \u00b7 same knockdown' }
+  ],
+  // what the island pays for a clean kill. A hare is worth the walk, a bear is worth the risk.
+  price: { rabbit:12, bird:6, boar:55, elk:80, bear:180 },
+  label: { rabbit:'HARE', bird:'BIRD', boar:'BOAR', elk:'ELK', bear:'BEAR' },
+  base: null, baseKey: ''
+};
+
+function campSave(){
+  try{ localStorage.setItem(CAMP.KEY, JSON.stringify({ money: CAMP.money|0, tier: CAMP.tier|0 })); }catch(e){}
+}
+function campLoad(){
+  try{
+    const raw = localStorage.getItem(CAMP.KEY); if(!raw) return;
+    const o = JSON.parse(raw);
+    if(typeof o.money === 'number' && isFinite(o.money)) CAMP.money = Math.max(0, Math.round(o.money));
+    if(typeof o.tier === 'number') CAMP.tier = Math.max(0, Math.min(CAMP.tiers.length-1, o.tier|0));
+  }catch(e){}
+}
+function campCash(){ return '$' + (CAMP.money|0); }
+
+// the rifle you own decides the magazine and the reload. Nothing else about the shot changes:
+// lethality stays where the hit lands.
+function campApplyGear(){
+  const t = CAMP.tiers[CAMP.tier] || CAMP.tiers[0];
+  if(typeof WPN !== 'undefined'){
+    WPN.magSize = t.mag;
+    WPN.reloadTime = t.reload;
+    WPN.mag = Math.min(WPN.mag || t.mag, t.mag);
+    if(typeof updateAmmoHud === 'function') updateAmmoHud();
+  }
+}
+
+// every kill pays, from the one place a rig can die
+function campAward(a){
+  if(!a) return 0;
+  const base = CAMP.price[a.kind] || 0;
+  if(!base) return 0;
+  const gain = a.big ? Math.round(base*1.6) : base;
+  CAMP.money += gain;
+  campRunNote(a, gain);
+  campSave();
+  if(typeof huntBanner === 'function') huntBanner('+$' + gain + '   ' + (CAMP.label[a.kind] || ''));
+  if(typeof updateScoreHud === 'function') updateScoreHud();
+  campRefresh();
+  return gain;
+}
+
+// a shot was fired: prey runs, the bear comes to look
+function beastsHearShot(px, pz){
+  if(typeof BEAST === 'undefined' || !BEAST.list) return;
+  for(const a of BEAST.list){
+    if(!a.alive || !a.cfg) continue;
+    const d = Math.hypot(a.x - px, a.z - pz);
+    if(a.cfg.flee){
+      if(d < 85 && a.state !== 'flee'){
+        a.state = 'flee'; a.t = 0;
+        a.dir = Math.atan2(a.x - px, a.z - pz);
+      }
+    } else if(d < 38 && (a.state === 'idle' || a.state === 'wander')){
+      a.state = 'chase'; a.t = 0;
+    }
+  }
+}
+
+// ---------- the chart ----------
+// The island drawn once from the height field, cached, then stamped with the live markers.
+const CAMP_EXT = 830;   // the island reaches about 720 m out; the chart needs margin or it clips
+function campColour(hh, slope){
+  let r, g, b;
+  if(hh < 0.5){ r = 17; g = 36; b = 44; }                 // open sea
+  else if(hh < 2.2){ r = 106; g = 99; b = 70; }           // shore
+  else {
+    const t = Math.min(1, (hh - 2.2) / 44);
+    r = 50 + 42*t; g = 76 + 40*t; b = 38 + 26*t;          // meadow to dark green up the slope
+    if(hh > 32){ const k = Math.min(1, (hh - 32) / 26); r += 48*k; g += 44*k; b += 42*k; }
+  }
+  const sh = 1 - Math.min(0.42, slope*0.5);
+  return [Math.round(r*sh), Math.round(g*sh), Math.round(b*sh)];
+}
+
+function campChart(g, w, h){
+  const s = Math.min(w, h) / (CAMP_EXT*2);
+  const cx = w/2, cy = h/2;
+  // the open sea fills the whole frame, not just the sampled square: a dark band down each
+  // side of the chart reads as a broken canvas rather than water
+  g.fillStyle = 'rgb(17,36,44)';
+  g.fillRect(0, 0, w, h);
+  // open water deepens away from the island, so the space beside a wide chart reads as sea
+  const sea = g.createRadialGradient(cx, cy, s*90, cx, cy, Math.max(w, h)*0.8);
+  sea.addColorStop(0, 'rgba(34,64,76,.85)');
+  sea.addColorStop(1, 'rgba(6,13,17,.95)');
+  g.fillStyle = sea;
+  g.fillRect(0, 0, w, h);
+  const N = 108, cell = (CAMP_EXT*2)/N;
+  const px = cell*s + 0.7;
+  for(let j=0;j<N;j++){
+    const wz = -CAMP_EXT + (j+0.5)*cell;
+    for(let i=0;i<N;i++){
+      const wx = -CAMP_EXT + (i+0.5)*cell;
+      const hh = terrainHeight(wx, wz);
+      const slope = Math.abs(terrainHeight(wx + 3.5, wz) - hh) / 3.5;
+      const c = campColour(hh, slope);
+      g.fillStyle = 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')';
+      g.fillRect(cx + wx*s - px/2, cy + wz*s - px/2, px, px);
+    }
+  }
+  // the river, from the same samples the water surface is built on
+  if(typeof RIVER_SAMPLES !== 'undefined' && typeof riverHW === 'function'){
+    g.strokeStyle = '#22414c';
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    for(let pass=0; pass<2; pass++){
+      g.lineWidth = Math.max(1.4, (pass ? 2.2 : 3.6));
+      g.beginPath();
+      for(let i=0;i<RIVER_SAMPLES.length;i++){
+        const q = RIVER_SAMPLES[i];
+        const X = cx + q[0]*s, Y = cy + q[1]*s;
+        if(i === 0) g.moveTo(X, Y); else g.lineTo(X, Y);
+      }
+      g.stroke();
+    }
+  }
+  // a hairline coast so the shape reads at a glance
+  g.strokeStyle = 'rgba(196,222,196,.22)';
+  g.lineWidth = 1;
+  g.strokeRect(0.5, 0.5, w-1, h-1);
+}
+
+function campTargetPos(){
+  const c = (typeof HUNT !== 'undefined' && HUNT.contracts) ? HUNT.contracts[HUNT.step] : null;
+  if(!c) return null;
+  const r = huntRegion(c.key);
+  // deliberate, deterministic wobble: the chart says which ground, not which tree
+  const jx = Math.sin(HUNT.step*12.9898 + 4.1) * 26;
+  const jz = Math.cos(HUNT.step*78.233 + 1.7) * 26;
+  return { x:r.x + jx, z:r.z + jz, region:c.region, label:c.label };
+}
+
+function campMarkers(g, w, h){
+  const s = Math.min(w, h) / (CAMP_EXT*2);
+  const cx = w/2, cy = h/2;
+  const tp = campTargetPos();
+  if(tp){
+    const X = cx + tp.x*s, Y = cy + tp.z*s, R = Math.max(9, 34*s);
+    g.save();
+    g.strokeStyle = 'rgba(232,200,106,.95)';
+    g.lineWidth = 1.6;
+    g.setLineDash([4, 4]);
+    g.beginPath(); g.arc(X, Y, R, 0, Math.PI*2); g.stroke();
+    g.setLineDash([]);
+    g.beginPath();
+    g.moveTo(X-R-4, Y); g.lineTo(X-3, Y);
+    g.moveTo(X+3, Y); g.lineTo(X+R+4, Y);
+    g.moveTo(X, Y-R-4); g.lineTo(X, Y-3);
+    g.moveTo(X, Y+3); g.lineTo(X, Y+R+4);
+    g.stroke();
+    g.fillStyle = 'rgba(232,200,106,.95)';
+    g.font = '700 9px ui-monospace,monospace';
+    g.textAlign = 'center';
+    g.fillText('TARGET', X, Y - R - 7);
+    g.restore();
+  }
+  // you
+  const PX = cx + player.x*s, PY = cy + player.z*s;
+  g.save();
+  g.fillStyle = '#f2ffe8';
+  g.strokeStyle = 'rgba(10,16,10,.95)';
+  g.lineWidth = 2.4;
+  g.beginPath(); g.arc(PX, PY, 5.0, 0, Math.PI*2); g.fill(); g.stroke();
+  // a short line for which way you face (yaw 0 faces -z, which is up the chart)
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  g.strokeStyle = '#f2ffe8'; g.lineWidth = 1.6;
+  g.beginPath(); g.moveTo(PX, PY); g.lineTo(PX + fx*9, PY + fz*9); g.stroke();
+  g.restore();
+  // compass + scale
+  g.save();
+  g.fillStyle = 'rgba(226,240,214,.65)';
+  g.font = '700 9px ui-monospace,monospace';
+  g.textAlign = 'left';
+  g.fillText('N', 6, 14);
+  g.beginPath(); g.moveTo(9, 18); g.lineTo(9, 30); g.strokeStyle = 'rgba(226,240,214,.5)'; g.stroke();
+  g.fillText('ISLAND CHART \u00b7 APPROXIMATE', 6, h - 6);
+  // scale bar: 200 m, drawn at the chart's own scale
+  const barPx = 200*s;
+  if(barPx > 18){
+    const bx = w - 10 - barPx, by = h - 10;
+    g.strokeStyle = 'rgba(226,240,214,.55)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(bx, by); g.lineTo(bx + barPx, by);
+    g.moveTo(bx, by - 3); g.lineTo(bx, by + 3);
+    g.moveTo(bx + barPx, by - 3); g.lineTo(bx + barPx, by + 3);
+    g.stroke();
+    g.fillStyle = 'rgba(226,240,214,.6)';
+    g.textAlign = 'right';
+    g.fillText('200 m', bx + barPx, by - 6);
+  }
+  g.restore();
+}
+
+function campMapDraw(){
+  const cv = document.getElementById('campMap');
+  if(!cv) return;
+  const w = Math.max(140, Math.round(cv.clientWidth || 420));
+  const h = Math.max(100, Math.round(cv.clientHeight || 250));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const key = w + 'x' + h + '@' + dpr;
+  if(!CAMP.base || CAMP.baseKey !== key){
+    const b = document.createElement('canvas');
+    b.width = Math.round(w*dpr); b.height = Math.round(h*dpr);
+    const bg = b.getContext('2d');
+    bg.setTransform(dpr, 0, 0, dpr, 0, 0);
+    campChart(bg, w, h);
+    CAMP.base = b; CAMP.baseKey = key;
+  }
+  cv.width = Math.round(w*dpr); cv.height = Math.round(h*dpr);
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.drawImage(CAMP.base, 0, 0, w, h);
+  campMarkers(g, w, h);
+}
+
+// ---------- the screen ----------
+function campRefresh(){
+  const m = document.getElementById('campMoney');
+  if(m) m.textContent = campCash();
+  const t = CAMP.tiers[CAMP.tier] || CAMP.tiers[0];
+  const nxt = CAMP.tiers[CAMP.tier + 1] || null;
+  const rn = document.getElementById('campRifleName');
+  const rd = document.getElementById('campRifleDesc');
+  const buy = document.getElementById('campRifleBuy');
+  if(rn) rn.textContent = t.name;
+  if(rd) rd.textContent = t.desc;
+  if(buy){
+    if(!nxt){
+      buy.textContent = 'BEST RIFLE';
+      buy.disabled = true;
+    } else {
+      buy.textContent = 'BUY ' + nxt.name + '  $' + nxt.price;
+      buy.disabled = CAMP.money < nxt.price;
+    }
+  }
+  const c = (typeof HUNT !== 'undefined' && HUNT.contracts) ? HUNT.contracts[HUNT.step] : null;
+  const tn = document.getElementById('campTargetName');
+  const td = document.getElementById('campTargetDesc');
+  if(tn) tn.textContent = c ? c.label : 'SEASON COMPLETE';
+  if(td) td.textContent = c ? (c.region + ' \u00b7 ' + (HUNT.counts[HUNT.step]|0) + ' / ' + c.need + ' taken') : 'every contract is closed';
+  const st = document.getElementById('campStart');
+  if(st) st.textContent = CAMP.money || CAMP.tier ? 'BACK OUT' : 'START HUNT';
+}
+
+function campBuy(){
+  const nxt = CAMP.tiers[CAMP.tier + 1];
+  const hint = document.getElementById('campHint');
+  if(!nxt) return;
+  if(CAMP.money < nxt.price){
+    if(hint){
+      hint.textContent = 'NOT ENOUGH \u00b7 $' + (nxt.price - CAMP.money) + ' SHORT';
+      hint.style.opacity = '1'; CAMP.hintT = 2.4;
+    }
+    return;
+  }
+  CAMP.money -= nxt.price;
+  CAMP.tier++;
+  campSave(); campApplyGear(); campRefresh();
+  if(hint){ hint.textContent = nxt.name + ' \u00b7 IN THE RACK'; hint.style.opacity = '1'; CAMP.hintT = 2.4; }
+}
+
+function campOpenScreen(){
+  CAMP.open = true;
+  const el = document.getElementById('camp');
+  if(el) el.style.display = 'flex';
+  campRefresh();
+  // the overlay has to be laid out before its canvas can be measured
+  requestAnimationFrame(()=>{ campMapDraw(); });
+  if(typeof player !== 'undefined'){ player.vy = 0; }
+}
+
+function campCloseScreen(){
+  CAMP.open = false;
+  const el = document.getElementById('camp');
+  if(el) el.style.display = 'none';
+}
+
+// leaving the camp puts you on the ground the current contract lives on: the chart gets you
+// to the right valley, and the walk from there is the hunt
+function campStartHunt(){
+  campCloseScreen();
+  campRunStart();
+  if(typeof huntRespawnPoint === 'function'){
+    const p = huntRespawnPoint();
+    player.x = p.x; player.z = p.z;
+    player.y = terrainHeight(p.x, p.z);
+    player.vy = 0;
+    if(typeof World !== 'undefined') World.update(player.x, player.z, true);
+  }
+  if(typeof huntHud === 'function') huntHud();
+  if(typeof updateScoreHud === 'function') updateScoreHud();
+  const tp = campTargetPos();
+  if(tp && typeof huntBanner === 'function') huntBanner(tp.label + '  \u00b7  ' + tp.region);
+}
+
+function campUpdate(dt){
+  if(CAMP.hintT > 0){
+    CAMP.hintT -= dt;
+    if(CAMP.hintT <= 0){ const h = document.getElementById('campHint'); if(h) h.style.opacity = '0'; }
+  }
+}
+
+
+// ---------- the end of a hunt ----------
+// A run starts when he leaves the camp and ends when he comes back or goes down. The result
+// says what he did, what it was worth and whether it was any good, because a hunt that just
+// stops is a walk in the woods.
+CAMP.run = { on:false, t:0, shots0:0, kills:{}, earned:0, hits:0 };
+
+function campRunStart(){
+  CAMP.run = { on:true, t:0, shots0: (typeof WPN!=='undefined' ? WPN.shots : 0), kills:{}, earned:0, hits:0 };
+}
+
+function campRunNote(a, gain){
+  const r = CAMP.run;
+  if(!r.on) return;
+  r.kills[a.kind] = (r.kills[a.kind]||0) + 1;
+  r.earned += gain || 0;
+}
+
+function campRunEnd(reason){
+  const r = CAMP.run;
+  if(!r.on){ campOpenScreen(); return; }
+  r.on = false;
+  const shots = Math.max(0, ((typeof WPN!=='undefined'?WPN.shots:0)) - r.shots0);
+  let kills = 0, lines = [];
+  for(const k in r.kills){
+    const n = r.kills[k];
+    if(!n) continue;
+    kills += n;
+    lines.push('<div class="rrow"><span>' + (CAMP.label[k]||k) + '</span><span>x' + n + '</span></div>');
+  }
+  if(!lines.length) lines.push('<div class="rrow"><span>NOTHING TAKEN</span><span>-</span></div>');
+  const mins = Math.floor(r.t/60), secs = Math.floor(r.t%60);
+  const acc = shots ? Math.round(100*kills/shots) : 0;
+  // what the run was worth, in his own words rather than a score
+  let verdict;
+  if(kills === 0) verdict = shots ? 'A CLEAN MISS' : 'AN EMPTY WALK';
+  else if(r.earned >= 150) verdict = 'A GOOD HUNT';
+  else if(kills >= 2) verdict = 'A STEADY HUNT';
+  else verdict = 'ONE FOR THE POT';
+  const set = (id, v)=>{ const e=document.getElementById(id); if(e) e.innerHTML = v; };
+  set('resKills', lines.join(''));
+  set('resVerdict', verdict);
+  set('resShots', String(shots));
+  set('resAcc', shots ? acc + '%' : '-');
+  set('resEarned', '$' + r.earned);
+  set('resTime', mins + 'm ' + (secs<10?'0':'') + secs + 's');
+  set('resReason', reason === 'DOWN' ? 'YOU WENT DOWN' : 'BACK AT CAMP');
+  const el = document.getElementById('result');
+  if(el) el.style.display = 'flex';
+  const c = document.getElementById('camp');
+  if(c) c.style.display = 'none';
+  CAMP.open = true;                       // the world is held still while the result is up
+}
+
+function campResultClose(){
+  const el = document.getElementById('result');
+  if(el) el.style.display = 'none';
+  campOpenScreen();
+}
+
+function campRunTick(dt){ if(CAMP.run.on) CAMP.run.t += dt; }
+
+function campInit(){
+  campLoad();
+  campApplyGear();
+  const start = document.getElementById('campStart');
+  if(start) start.addEventListener('click', e=>{ e.preventDefault(); campStartHunt(); });
+  const buy = document.getElementById('campRifleBuy');
+  if(buy) buy.addEventListener('click', e=>{ e.preventDefault(); campBuy(); });
+  const open = document.getElementById('campBtn');
+  if(open) open.addEventListener('click', e=>{ e.preventDefault(); campRunEnd('CAMP'); });
+  const rbtn = document.getElementById('resToCamp');
+  if(rbtn) rbtn.addEventListener('click', e=>{ e.preventDefault(); campResultClose(); });
+  window.__campRunEnd = campRunEnd;
+  window.addEventListener('resize', ()=>{ if(CAMP.open) setTimeout(campMapDraw, 120); });
+  window.__camp = CAMP;
+  window.__campOpen = campOpenScreen;
+  window.__campClose = campCloseScreen;
+  window.__campAward = campAward;
+  campOpenScreen();
+}
+
 // ---- assets arrive already fetched by the page loader (generated by build2.mjs) ----
 (function(){
   var B = window.__BUF || {};
@@ -9318,6 +10122,7 @@ setupWeapons();
   if(typeof setupBlobShadows==='function') setupBlobShadows();
   if(typeof setupBlood==='function') setupBlood();
   if(typeof huntSetup==='function') huntSetup();
+  if(typeof campInit==='function') campInit();
 
 // place the player on the ground
 player.y = terrainHeight(player.x, player.z);
@@ -9376,8 +10181,10 @@ function tick(){
   POND_MAT.uniforms.uTime.value = t;
   clouds.visible = camera.position.y < 180;      // never let the layer cover the island from above
   sky.position.copy(camera.position);
-  updatePlayer(dt);
+  if(!(typeof CAMP !== 'undefined' && CAMP.open)) updatePlayer(dt);   // the camp screen holds the player still
   updateWeapons(dt);
+  if(typeof campUpdate==='function') campUpdate(dt);
+  if(typeof campRunTick==='function') campRunTick(dt);
   if(typeof updateAnimals==='function') updateAnimals(dt);
   if(typeof updateBeasts==='function') updateBeasts(dt);
   if(typeof deathUpdate==='function') deathUpdate(dt);

@@ -1,0 +1,317 @@
+{
+ "generated_for": "https://garo00.github.io/garo-forest/",
+ "file_count": 62,
+ "total_bytes": 16810615,
+ "files": [
+  {
+   "path": "assets/atlas/bush.png",
+   "bytes": 154702,
+   "sha256": "13b3087e3785cd4d90ede28e722c7b9106805c947c127ad41141a104032b980d"
+  },
+  {
+   "path": "assets/atlas/fir.png",
+   "bytes": 151112,
+   "sha256": "0ea31079d56a1c2179e75a5aecfe16fbef7a9d4e98e2b456324ef73d0f2f3ca3"
+  },
+  {
+   "path": "assets/atlas/fir_sap.png",
+   "bytes": 183302,
+   "sha256": "f34810da9b75fba88bb3e0f4e6f20de5a4771d46d236f2ceaebb6310cf8313be"
+  },
+  {
+   "path": "assets/atlas/grass1.png",
+   "bytes": 138736,
+   "sha256": "479f7df7fe33acf8a1b69555e6d91874cb320d5a46117410ceee050cc4ce1b45"
+  },
+  {
+   "path": "assets/atlas/grass2.png",
+   "bytes": 59793,
+   "sha256": "ab548c82e78fce3a9168bb68da18cf208cd4d0fd187d1e3f46391bf849ed0980"
+  },
+  {
+   "path": "assets/atlas/island1.png",
+   "bytes": 211239,
+   "sha256": "f8073e7562dac769ecdabb8f7d0b429d34574dd6ab647c86e8f46d0dcfaf396e"
+  },
+  {
+   "path": "assets/atlas/jacaranda.png",
+   "bytes": 190133,
+   "sha256": "47f5d8b33059808a96ecd819791014ad46e44a39650ea8ea8718e178f357434a"
+  },
+  {
+   "path": "assets/atlas/pine_sap.png",
+   "bytes": 201504,
+   "sha256": "3ca90553f45ea9a4cc33fc6582d6499ca225a054e227be42f8430cbdd337a88f"
+  },
+  {
+   "path": "assets/bear.glb",
+   "bytes": 1748884,
+   "sha256": "4efdfed67c3b819243edf6b7275e85c1d17bb2e07c0bdddf8c3c1c28bbb3ff5b"
+  },
+  {
+   "path": "assets/boar.glb",
+   "bytes": 1257908,
+   "sha256": "3a8df352579607ca0e2c67824c0969472ff1685934a934655886a7cb6bd6ad35"
+  },
+  {
+   "path": "assets/dead_tree_trunk.glb",
+   "bytes": 173412,
+   "sha256": "7ed212db553b7536d50efe25fe20bb1f22d1ada3e19b4b83b883008efb37d672"
+  },
+  {
+   "path": "assets/dead_tree_trunk_02.glb",
+   "bytes": 204216,
+   "sha256": "cf04a7445310469ddb7bed723a2b3b08a578d86c4e1c95e39eae2284c8fb327c"
+  },
+  {
+   "path": "assets/deer.glb",
+   "bytes": 974376,
+   "sha256": "136abbad696529ebcbddb86fade9cb31ce696a6a47cfd33ee4b60bf5f499d54f"
+  },
+  {
+   "path": "assets/dry_branches_medium_01.glb",
+   "bytes": 176536,
+   "sha256": "7483ab1a071e416092f05dc10ac0939744e1dda012f0697678121953aee036c5"
+  },
+  {
+   "path": "assets/elk.glb",
+   "bytes": 1689852,
+   "sha256": "a1560c06846458a4b9321ffc0fff8968cafc1c9bf8efdd29297617f622773819"
+  },
+  {
+   "path": "assets/fern_02.glb",
+   "bytes": 338088,
+   "sha256": "d1557f5aea3ed5f3819589ea0488b016c292804f19619e1e10485fd49fe18ffe"
+  },
+  {
+   "path": "assets/hdri/forest_slope.hdr",
+   "bytes": 131121,
+   "sha256": "9797da35d179412068c1c107800fa22ffd2cf7f815162154a01fd010e0862552"
+  },
+  {
+   "path": "assets/hunter.glb",
+   "bytes": 1899944,
+   "sha256": "8d31e886f872682055ae00e6020d0e63a68433bd043ddcf3a41f8f376c0d12a5"
+  },
+  {
+   "path": "assets/hunter_voxel.glb",
+   "bytes": 90956,
+   "sha256": "c80a6b07d9ee3bddeb5d1c7b074039b8839af48caa787a84adb44a7404639d48"
+  },
+  {
+   "path": "assets/manifest.json",
+   "bytes": 9104,
+   "sha256": "b36de0f5eba32b9ca817bfe01412b5ab1f8c81a1d19a36cd73e211214ff6c211"
+  },
+  {
+   "path": "assets/nettle_plant.glb",
+   "bytes": 418816,
+   "sha256": "39d655181651555057449876d708e13153f898708b937a08cd1b4bb2247971f4"
+  },
+  {
+   "path": "assets/pine_roots.glb",
+   "bytes": 258892,
+   "sha256": "e1b436b2ea38de6eee55bfa237555ec87cee94a795faabcfe92b0b64a2163916"
+  },
+  {
+   "path": "assets/rifle.glb",
+   "bytes": 61748,
+   "sha256": "fd36b2c5419ac94a439d9fcdd0f2450438ac13ecf7fc227d8d4983fdf62f3d45"
+  },
+  {
+   "path": "assets/rock_07.glb",
+   "bytes": 348308,
+   "sha256": "c61ad62a61f17b7f2c44127d65dc8ecc86c2c5c53deabbe8c6ae653397fd3368"
+  },
+  {
+   "path": "assets/rock_09.glb",
+   "bytes": 295960,
+   "sha256": "3d4ed978d3476c03fb1975019c4fed694380fa21a21534df1ccc5ba414da8b3e"
+  },
+  {
+   "path": "assets/rock_face_01.glb",
+   "bytes": 440260,
+   "sha256": "3b10af8afacee707dde74fd36156f457e4d41b557303a9038443ce338a9049bf"
+  },
+  {
+   "path": "assets/rock_face_02.glb",
+   "bytes": 487948,
+   "sha256": "e41a66fd050c2b89b963b598af4dded2707f16d30f9184ec915ca9fffd3e49a4"
+  },
+  {
+   "path": "assets/rock_l.glb",
+   "bytes": 26484,
+   "sha256": "1777d551da8062a3a2ed76f4a3c09ff012514c8f6fc1c24c55a8488610d6b6a8"
+  },
+  {
+   "path": "assets/rock_m.glb",
+   "bytes": 13680,
+   "sha256": "206138dc7e8ff4ace0d62b75b819ecd50604ab63d857da91547552c5da614375"
+  },
+  {
+   "path": "assets/rock_moss_set_01.glb",
+   "bytes": 194472,
+   "sha256": "e2183c261c488fb82150170b6c352d2a3ef04a2c19c3fa11dda2463e0c70c9e2"
+  },
+  {
+   "path": "assets/rock_s.glb",
+   "bytes": 5612,
+   "sha256": "0926d4c314fe0067271235ab83692bbc92c2025189a4137904eea5a818017e40"
+  },
+  {
+   "path": "assets/rock_xl.glb",
+   "bytes": 36724,
+   "sha256": "9f7f34aeaee4b061d9903eb0c674cad88aa469d3f8c93700fddb187039ad19cc"
+  },
+  {
+   "path": "assets/sand_rocks_small_01.glb",
+   "bytes": 160716,
+   "sha256": "fb7886f48277075fcd0e0817a3bb6207109138add2e279335e9ae0f35b563161"
+  },
+  {
+   "path": "assets/shrub_03.glb",
+   "bytes": 325424,
+   "sha256": "1ca6965134f7b1957817c9708811b663a18234344d54628513b6f3487da51799"
+  },
+  {
+   "path": "assets/shrub_04.glb",
+   "bytes": 284396,
+   "sha256": "a601a182d2f3f7f9727ce369d2ab4d1b448ab233217be395c8646ee71d264595"
+  },
+  {
+   "path": "assets/tex/bark_arm.jpg",
+   "bytes": 14451,
+   "sha256": "9856ecf87a4a67a72696971242bb9a37639980cbbd971cb019ddfb93012d319d"
+  },
+  {
+   "path": "assets/tex/bark_diff.jpg",
+   "bytes": 296598,
+   "sha256": "62f882fe874f26e4e3acb27057ed3b0c301cb9c533c57219718bc92664cc9403"
+  },
+  {
+   "path": "assets/tex/bark_nor.jpg",
+   "bytes": 127835,
+   "sha256": "4558b02fc047fd788e3a2eb82fe45096c62155560f905b597aac3a2cae95cea2"
+  },
+  {
+   "path": "assets/tex/decal_forest_floor.png",
+   "bytes": 100337,
+   "sha256": "3d279bc8ba7f5350f86f3b3d651325b5a83a2b6a4f15910b41c1ac8113b37b3d"
+  },
+  {
+   "path": "assets/tex/decal_leaf_litter.png",
+   "bytes": 104439,
+   "sha256": "9341d3b3cd6e7597adf0999e0ce0a863a05a40929426bcc519e10069fd4da71e"
+  },
+  {
+   "path": "assets/tex/decal_moss_overlay.png",
+   "bytes": 73802,
+   "sha256": "ddb1b36c19617552935c8bf54b1084a31e28677ca57b3e45527f7071afd0635a"
+  },
+  {
+   "path": "assets/tex/grass_arm.jpg",
+   "bytes": 9753,
+   "sha256": "654bf39a1139c66c858e4969c80eda44029ef4b72a9abf042cdd4d8015e5bd1e"
+  },
+  {
+   "path": "assets/tex/grass_diff.jpg",
+   "bytes": 15685,
+   "sha256": "14fbbdbd61710315564db40349a76f25ae035b4d667fce329197a2742b2fe7c6"
+  },
+  {
+   "path": "assets/tex/grass_nor.jpg",
+   "bytes": 28602,
+   "sha256": "c2e4316cd148e352f69ff6953f78ae1e0702c82118cf11ddaea03d1f289afeb5"
+  },
+  {
+   "path": "assets/tex/ground_arm.jpg",
+   "bytes": 13013,
+   "sha256": "f19894c4a23db51f8bc67b9d6b09f60b3d5ed9f257f7207674ff768e1080d1c3"
+  },
+  {
+   "path": "assets/tex/ground_diff.jpg",
+   "bytes": 9730,
+   "sha256": "ee300c04b24d032d26552a29c98a56d853d2fa5731319d6be9a2ca703e0ba093"
+  },
+  {
+   "path": "assets/tex/ground_nor.jpg",
+   "bytes": 26864,
+   "sha256": "876def25cbfb5b1ddd1624fb50672aba696d6a2e216665272689c7e8b836c68e"
+  },
+  {
+   "path": "assets/tex/rock_arm.jpg",
+   "bytes": 8353,
+   "sha256": "843bcd47825b618b6e028f576c69fce5b943504e5cda77edf29d2720273faea3"
+  },
+  {
+   "path": "assets/tex/rock_diff.jpg",
+   "bytes": 216417,
+   "sha256": "997b6cb00284583b699f372c4a68b87abd82d06df84d55638c9b1a9ac883c7fb"
+  },
+  {
+   "path": "assets/tex/rock_nor.jpg",
+   "bytes": 108467,
+   "sha256": "9127f5bd98fd5ec3868c5046f7f68ce9c8bf38287986b5064e6942cc0eafb911"
+  },
+  {
+   "path": "assets/tree_birch.glb",
+   "bytes": 80388,
+   "sha256": "1f2666462d96493bd6dff9ca0a1ce23992839e2dcdff2e8146e104a7f59ae4f6"
+  },
+  {
+   "path": "assets/tree_birch_far.glb",
+   "bytes": 14016,
+   "sha256": "894c88c53399a5da72e06e6bf9a5b58ea904e16a910579bdf995cc2fd3232a02"
+  },
+  {
+   "path": "assets/tree_oak.glb",
+   "bytes": 97688,
+   "sha256": "4c4a30f49b4e00af1bcca6c3d1384dcd9603c08dde58fde80b2169ce62c8bf39"
+  },
+  {
+   "path": "assets/tree_oak_far.glb",
+   "bytes": 14684,
+   "sha256": "620c76092ba0cf3a57c41cd6d861a6b54608e9970af39b5dc8add847bceea7c9"
+  },
+  {
+   "path": "assets/tree_pine.glb",
+   "bytes": 147756,
+   "sha256": "ab830eeb04b2bf36d772dc4d506aa96f1cb4ac691976d2c91b7482fa9b1f17c7"
+  },
+  {
+   "path": "assets/tree_pine_far.glb",
+   "bytes": 22920,
+   "sha256": "281428ce2afd41cbe764b644127c4903104a74985426f9488b6a3f2c64036f1c"
+  },
+  {
+   "path": "assets/tree_stump_01.glb",
+   "bytes": 201504,
+   "sha256": "df31fb3eb86bc991ef6fa6616d7633da6db996ad9c60d19524dd0d43abf4a858"
+  },
+  {
+   "path": "assets/tree_stump_02.glb",
+   "bytes": 180768,
+   "sha256": "bf28ae191d309c1adf4cbe2599f5c3b949edf441c8fb224fef352336ef234098"
+  },
+  {
+   "path": "assets/weed_plant_02.glb",
+   "bytes": 440480,
+   "sha256": "8feb31ed016bed0d4b6401f3aa2dd3894c4bd5a26f5faa33f2055637d6324918"
+  },
+  {
+   "path": "index.html",
+   "bytes": 20810,
+   "sha256": "2ed53165cf6e3ee2158f792823a441e2cd55c898ed7f2a39f2fcc0d215c02512"
+  },
+  {
+   "path": "js/game.js",
+   "bytes": 482816,
+   "sha256": "939db893dccd68fa0ed24b153851faa7cda68af07501a6476fad30cccd93b853"
+  },
+  {
+   "path": "js/three.min.js",
+   "bytes": 608081,
+   "sha256": "8a5f7249903b54d30f79f708699d2fed2d6a1d0741a4cd41377d1f01bb5a2271"
+  }
+ ]
+}

@@ -122,6 +122,53 @@
 #dead .dbox{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;width:100%}
 #hitflash{position:fixed;inset:0;background:radial-gradient(circle,rgba(150,20,10,0) 40%,rgba(150,20,10,.55) 100%);
   opacity:0;transition:opacity .12s linear;pointer-events:none;z-index:5}
+
+#camp{position:fixed;inset:0;z-index:19;display:none;flex-direction:column;box-sizing:border-box;
+  background:radial-gradient(circle at 50% -10%,#17240f 0%,#0a0f09 72%);
+  padding:calc(7px + env(safe-area-inset-top)) calc(9px + env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom)) calc(9px + env(safe-area-inset-left));
+  color:#e8efdf;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+#camp .cw{display:flex;flex-direction:column;height:100%;gap:6px}
+#camp .ch{display:flex;align-items:baseline;justify-content:space-between;
+  border-bottom:1px solid rgba(168,217,138,.22);padding-bottom:5px}
+#camp .ct{font:700 14px/1 ui-monospace,monospace;letter-spacing:3px;color:#eaf3e0}
+#camp .cm{font:700 17px/1 ui-monospace,monospace;color:#e8c86a;letter-spacing:1px}
+#camp .cb{display:flex;gap:8px;flex:1;min-height:0}
+#campMapWrap{flex:1 1 60%;position:relative;border:1px solid rgba(168,217,138,.28);
+  border-radius:6px;overflow:hidden;background:#0b1418;min-width:0}
+#campMap{display:block;width:100%;height:100%}
+#campList{flex:0 0 232px;display:flex;flex-direction:column;gap:6px;min-height:0}
+.crow{border:1px solid rgba(168,217,138,.26);border-radius:6px;background:rgba(168,217,138,.05);padding:7px 9px}
+.crow .cn{font:700 11px/1.2 ui-monospace,monospace;letter-spacing:1.2px;color:#cfe3c2}
+.crow .cd{font:400 10px/1.35 ui-monospace,monospace;color:#93a888;margin-top:3px}
+.cbuy{margin-top:6px;width:100%;font:700 10px/1 ui-monospace,monospace;letter-spacing:.8px;color:#0e160c;
+  background:#9ccf78;border:0;border-radius:5px;padding:9px 8px}
+.cbuy[disabled]{background:#3f473c;color:#8e9a86}
+#campHint{margin-top:auto;font:700 10px/1.3 ui-monospace,monospace;color:#e8c86a;letter-spacing:.6px;
+  opacity:0;transition:opacity .25s;min-height:12px}
+#campStart{width:100%;font:700 14px/1 ui-monospace,monospace;letter-spacing:2.5px;color:#0e160c;
+  background:linear-gradient(180deg,#a8d98a,#7fc35a);border:0;border-radius:6px;padding:13px;
+  touch-action:manipulation}
+#campBtn{position:fixed;left:14px;top:38px;z-index:7;font:700 11px/1 ui-monospace,monospace;
+  letter-spacing:1.4px;color:rgba(226,240,214,.85);padding:7px 10px;border:1px solid rgba(200,226,180,.32);
+  border-radius:5px;background:rgba(8,14,8,.5);touch-action:manipulation}
+
+#result{position:fixed;inset:0;z-index:19;display:none;flex-direction:column;box-sizing:border-box;
+  background:radial-gradient(circle at 50% 0%,#1a2410 0%,#080c07 75%);
+  padding:calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+  color:#e8efdf;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;align-items:center;justify-content:center}
+#result .rw{width:min(560px,96vw);display:flex;flex-direction:column;gap:8px}
+#result .rt{font:700 20px/1 ui-monospace,monospace;letter-spacing:5px;color:#f2ffe8;text-align:center}
+#result .rs{font:700 11px/1 ui-monospace,monospace;letter-spacing:2.5px;color:#9fbe92;text-align:center;margin-bottom:4px}
+#result .rbox{border:1px solid rgba(168,217,138,.26);border-radius:7px;background:rgba(168,217,138,.05);
+  padding:9px 12px;display:flex;flex-direction:column;gap:4px}
+#result .rrow{display:flex;justify-content:space-between;font:700 11px/1.5 ui-monospace,monospace;color:#d8e6cd;letter-spacing:.8px}
+#result .rgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+#result .rcell{border:1px solid rgba(168,217,138,.22);border-radius:6px;padding:7px 8px;background:rgba(0,0,0,.22)}
+#result .rl{font:700 9px/1 ui-monospace,monospace;letter-spacing:1.2px;color:#8ba480}
+#result .rv{font:700 15px/1.2 ui-monospace,monospace;color:#f0f6e8;margin-top:4px;letter-spacing:.6px}
+#result .rverd{font:700 15px/1.2 ui-monospace,monospace;letter-spacing:3px;color:#e8c86a;text-align:center;padding:4px 0}
+#resToCamp{width:100%;margin-top:2px;font:700 14px/1 ui-monospace,monospace;letter-spacing:2.5px;color:#0e160c;
+  background:linear-gradient(180deg,#a8d98a,#7fc35a);border:0;border-radius:6px;padding:13px;touch-action:manipulation}
 </style>
 </head>
 <body>
@@ -163,6 +210,40 @@
     <button id="perfToggle" aria-pressed="false">OFF</button>
   </div>
   <div id="creditList"></div>
+</div></div>
+<div id="result"><div class="rw">
+  <div class="rt">HUNT OVER</div>
+  <div class="rs" id="resReason">BACK AT CAMP</div>
+  <div class="rverd" id="resVerdict">A STEADY HUNT</div>
+  <div class="rbox" id="resKills"></div>
+  <div class="rgrid">
+    <div class="rcell"><div class="rl">SHOTS</div><div class="rv" id="resShots">0</div></div>
+    <div class="rcell"><div class="rl">TAKEN / SHOT</div><div class="rv" id="resAcc">-</div></div>
+    <div class="rcell"><div class="rl">EARNED</div><div class="rv" id="resEarned">$0</div></div>
+    <div class="rcell"><div class="rl">OUT</div><div class="rv" id="resTime">0m 00s</div></div>
+  </div>
+  <button id="resToCamp">TO CAMP</button>
+</div></div>
+<div id="campBtn">CAMP</div>
+<div id="camp"><div class="cw">
+  <div class="ch"><div class="ct">CAMP</div><div class="cm" id="campMoney">$0</div></div>
+  <div class="cb">
+    <div id="campMapWrap"><canvas id="campMap"></canvas></div>
+    <div id="campList">
+      <div class="crow">
+        <div class="cn" id="campRifleName">RIFLE MK I</div>
+        <div class="cd" id="campRifleDesc">6 rounds</div>
+        <button class="cbuy" id="campRifleBuy">BUY</button>
+      </div>
+      <div class="crow">
+        <div class="cn">TARGET</div>
+        <div class="cn" id="campTargetName" style="margin-top:3px;color:#e8c86a">-</div>
+        <div class="cd" id="campTargetDesc">-</div>
+      </div>
+      <div id="campHint"></div>
+    </div>
+  </div>
+  <button id="campStart">START HUNT</button>
 </div></div>
 <div id="load">
   <div class="lt" id="loadTitle">Forest</div>

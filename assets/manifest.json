@@ -258,6 +258,121 @@
    "merge": false,
    "shadow": true,
    "textures": {}
+  },
+  {
+   "key": "hunter_voxel",
+   "path": "assets/hunter_voxel.glb",
+   "role": "hunter",
+   "scale": 1,
+   "clips": {
+    "idle": "Idle",
+    "walk": "Walk",
+    "run": "Run",
+    "shoot": "Gun_Shoot"
+   },
+   "merge": false,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "tree_oak",
+   "path": "assets/tree_oak.glb",
+   "role": "tree",
+   "scale": 1,
+   "clips": {},
+   "merge": false,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "tree_oak_far",
+   "path": "assets/tree_oak_far.glb",
+   "role": "tree",
+   "scale": 1,
+   "clips": {},
+   "merge": false,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "tree_pine",
+   "path": "assets/tree_pine.glb",
+   "role": "tree",
+   "scale": 1,
+   "clips": {},
+   "merge": false,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "tree_pine_far",
+   "path": "assets/tree_pine_far.glb",
+   "role": "tree",
+   "scale": 1,
+   "clips": {},
+   "merge": false,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "tree_birch",
+   "path": "assets/tree_birch.glb",
+   "role": "tree",
+   "scale": 1,
+   "clips": {},
+   "merge": false,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "tree_birch_far",
+   "path": "assets/tree_birch_far.glb",
+   "role": "tree",
+   "scale": 1,
+   "clips": {},
+   "merge": false,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "rock_s",
+   "path": "assets/rock_s.glb",
+   "role": "rock",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "rock_m",
+   "path": "assets/rock_m.glb",
+   "role": "rock",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "rock_l",
+   "path": "assets/rock_l.glb",
+   "role": "rock",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "rock_xl",
+   "path": "assets/rock_xl.glb",
+   "role": "rock",
+   "scale": 1,
+   "clips": {},
+   "merge": true,
+   "shadow": true,
+   "textures": {}
   }
  ],
  "textures": [
