@@ -89,8 +89,18 @@
 #creditPanel h3{font:700 15px/1 ui-monospace,monospace;color:#f2ffe8;letter-spacing:1.5px;margin:0 0 14px}
 #creditPanel p{margin:0 0 11px;word-break:break-word}
 #creditPanel a{color:#a8d98a}
-#creditClose{margin-top:10px;font:700 12px/1 ui-monospace,monospace;color:#0e160c;
+#creditClose{font:700 12px/1 ui-monospace,monospace;color:#0e160c;
   background:#9ccf78;border:0;border-radius:5px;padding:9px 16px}
+#perfRow{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin:16px 0 4px;padding:9px 11px;border:1px solid rgba(168,217,138,.28);border-radius:6px;
+  background:rgba(168,217,138,.06)}
+#perfRow .pl{font:700 11px/1.2 ui-monospace,monospace;color:#dfe9d4;letter-spacing:.6px}
+#perfRow .ps{font:400 10px/1.35 ui-monospace,monospace;color:#93a888;margin-top:3px;letter-spacing:.2px}
+#perfToggle{flex:0 0 auto;font:700 11px/1 ui-monospace,monospace;color:#eef2e8;background:#5c6459;
+  border:0;border-radius:5px;padding:8px 14px;letter-spacing:.6px}
+#perfToggle[aria-pressed="true"]{background:#7fc35a;color:#0e160c}
+#chead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px}
+#chead h3{margin:0}
 #score{position:fixed;left:14px;bottom:14px;font:700 15px/1 ui-monospace,monospace;
   color:#e8e4d8;text-shadow:0 1px 3px rgba(0,0,0,.85);letter-spacing:.5px;pointer-events:none;z-index:6}
 #hunt{position:fixed;left:14px;bottom:36px;display:flex;gap:6px;align-items:center;
@@ -144,9 +154,15 @@
 </div>
 <div id="creditBtn">CREDITS</div>
 <div id="creditPanel"><div class="cwrap">
-  <h3>CREDITS</h3>
+  <div id="chead"><h3>CREDITS</h3><button id="creditClose">Close</button></div>
+  <div id="perfRow">
+    <div>
+      <div class="pl">PERFORMANCE READOUT</div>
+      <div class="ps">Frame rate, draw calls and triangles on screen</div>
+    </div>
+    <button id="perfToggle" aria-pressed="false">OFF</button>
+  </div>
   <div id="creditList"></div>
-  <button id="creditClose">Close</button>
 </div></div>
 <div id="load">
   <div class="lt" id="loadTitle">Forest</div>
