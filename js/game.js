@@ -6688,7 +6688,7 @@ function updateBeasts(dt){
     if(want) _beastClip(a, want, { loop:true });
     if(a.bleeding > 0){
       a.bleeding -= dt;
-      if(Math.hypot(a.x - a.bleedX, a.z - a.bleedZ) > 1.2){
+      if(Math.hypot(a.x - a.bleedX, a.z - a.bleedZ) > 0.6){
         a.bleedX = a.x; a.bleedZ = a.z;
         if(typeof bloodDrop === 'function') bloodDrop(a.x, a.z, a.cfg.size);
       }
@@ -6776,12 +6776,15 @@ function beastRayHit(origin, dir, maxDist, assist){
 
 function beastTakeHit(a, point){
   if(!a || !a.alive) return false;
-  // a hit at close range kills. The owner's read of the game was that he shot animals and
-  // they walked away: a boar has 2 hit points, so a single tap at five metres left it alive
-  // and moving, which reads as a broken gun rather than a tough animal. Inside 25 m the hit
-  // is lethal; past that the hit points still apply, so a long shot can wound.
-  const _dist = (typeof player!=='undefined') ? Math.hypot(a.x-player.x, a.z-player.z) : 999;
-  if(_dist <= 25) a.hp = 0; else a.hp -= 1;
+  // WHERE the shot lands decides lethality, not how far away the animal is. A tap always
+  // connects (that is the aim assist); a head or upper-chest hit drops the animal, a body hit
+  // wounds it, it bolts, it bleeds, and the trail is the hunt. A guaranteed kill would just be
+  // a button, and it also pushed every wound out past 25 m.
+  const _ground = a.group ? a.group.position.y : (a.y || 0);
+  const _size = (a.cfg && a.cfg.size) || 1.0;
+  const _rel = (point && typeof point.y === 'number') ? (point.y - _ground) / _size : 0.5;
+  const _lethal = _rel >= 0.72;
+  if(_lethal) a.hp = 0; else a.hp -= 1;
   a.lastHurt = BEAST.t;
   if(a.hp <= 0){
     a.hp = 0; a.alive = false; a.dead = 0; a.state = 'dead'; a.target = null;
@@ -6884,7 +6887,7 @@ function setupBlood(){
   if(BLOOD.mesh || typeof scene==='undefined') return;
   const g=new THREE.PlaneGeometry(1,1); g.rotateX(-Math.PI/2);
   const m=new THREE.MeshBasicMaterial({ map:bloodTexture(), transparent:true, depthWrite:false,
-    color:0x2b0605, opacity:0.92, fog:true, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-6 });
+    color:0x74170f, opacity:0.95, fog:true, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-6 });
   BLOOD.mesh=new THREE.InstancedMesh(g, m, BLOOD.cap);
   BLOOD.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   BLOOD.mesh.frustumCulled=false;
@@ -6895,7 +6898,7 @@ function setupBlood(){
 function bloodDrop(x, z, size){
   const ground=terrainHeight(x, z);
   if(ground < 1.2) return;
-  BLOOD.drops.push({ x:x, z:z, y:ground+0.03, t:BEAST.t, s:(size||1)*(0.85+Math.random()*0.35) });
+  BLOOD.drops.push({ x:x, z:z, y:ground+0.03, t:BEAST.t, s:(size||1)*(0.40+Math.random()*0.20) });
   if(BLOOD.drops.length > BLOOD.cap) BLOOD.drops.shift();
 }
 function updateBlood(){
