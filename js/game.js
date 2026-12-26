@@ -5421,6 +5421,7 @@ function startReload(){
   updateAmmoHud();
 }
 
+const _aimDir = new THREE.Vector3();
 function fire(){
   if(typeof player !== 'undefined' && player.dead) return false;   // the dead do not shoot
   if(WPN.reloadT > 0 || WPN.cool > 0) return false;
@@ -5437,6 +5438,14 @@ function fire(){
   if(typeof ANI !== 'undefined'){ ANI.shots++; if(typeof updateScoreHud==='function') updateScoreHud(); }
   _ray.setFromCamera({x:0, y:0}, camera);
   _ray.far = 420;
+  // the camera sits above and behind the shoulder and looks 0.72 m low at ten metres, so its
+  // axis is about 4 degrees under the direction the player is actually pointing. Firing along
+  // the camera made every shot land low and left a tap at a boar missing it. The shot now
+  // follows the aim.
+  _aimDir.set(-Math.sin(player.yaw)*Math.cos(player.pitch), Math.sin(player.pitch),
+              -Math.cos(player.yaw)*Math.cos(player.pitch)).normalize();
+  _ray.set(camera.position, _aimDir);
+  _ray.far = 420;
   const hits = _ray.intersectObjects(hitTargets(), true);
   let h = null;
   for(const c of hits){ if(c.object && c.object.visible && c.object.material && !c.object.userData.nohit){ h = c; break; } }
@@ -5446,7 +5455,7 @@ function fire(){
     puff(mp, 0xd9d3c6, 5, 0.11, 0.85, 0.55, 0.55);
   }
   if(typeof animalRayHit === 'function'){
-    const _o = camera.position.clone(); const _d = new THREE.Vector3(); camera.getWorldDirection(_d);
+    const _o = camera.position.clone(); const _d = _aimDir.clone();
     const ah = animalRayHit(_o, _d, 420);
     // a hare sits low, so the ground just in front of it is often a few centimetres
     // nearer than its body. Give the animal that margin, or every shot at a hare on
@@ -5465,9 +5474,10 @@ function fire(){
     }
   }
   if(typeof beastRayHit === 'function'){
-    const _bo = camera.position.clone(); const _bd = new THREE.Vector3(); camera.getWorldDirection(_bd);
-    const bh = beastRayHit(_bo, _bd, 420);
-    if(bh && (!h || bh.t < h.distance + 0.6)){
+    const _bo = camera.position.clone(); const _bd = _aimDir.clone();
+    // a thumb is not a mouse: within 25 m a shot that passes close to the body counts
+    const bh = beastRayHit(_bo, _bd, 420, 2.5);
+    if(bh && (!h || bh.t < h.distance + 2.5)){
       const killed = beastTakeHit(bh.animal, bh.point);
       const fur = bh.animal.kind === 'bear' ? 0x3a2a1c : (bh.animal.kind === 'boar' ? 0x2e2419 : 0xb08a5e);
       puff(bh.point, fur, killed ? 26 : 18, 0.11, killed ? 0.9 : 0.7, 2.2, 1.05);
@@ -6675,20 +6685,33 @@ window.__stepBeasts = function(n, dt){ for(let i=0;i<(n||1);i++) updateBeasts(dt
 // decides the hit, exactly like the small animals.
 const BEAST_HIT = { elk:0.95, boar:0.72, bear:1.15 };
 
-function beastRayHit(origin, dir, maxDist){
+// The hit volume is a capsule standing on the animal, not a small sphere at its middle: a
+// boar is about 1.2 m long and 0.8 m tall, and a 0.72 m sphere meant you had to hit its ribs
+// and nothing else. The optional `assist` widens it further for a phone thumb: a tap that
+// comes within that many metres of the body counts as a hit.
+const _capsP = new THREE.Vector3();
+function beastRayHit(origin, dir, maxDist, assist){
   let best = null;
+  const extra = assist || 0;
   for(const a of BEAST.list){
     if(!a.alive || !a.group.visible) continue;
-    const r = BEAST_HIT[a.kind] || 0.9;
-    const c = new THREE.Vector3(a.x, a.group.position.y + a.cfg.size*0.52, a.z);
-    const oc = c.clone().sub(origin);
-    const t = oc.dot(dir);
-    if(t < 0 || t > maxDist) continue;
-    const perp = oc.clone().addScaledVector(dir, -t).length();
-    if(perp > r) continue;
-    const entry = t - Math.sqrt(Math.max(0, r*r - perp*perp));
-    if(entry < 0) continue;
-    if(!best || entry < best.t) best = { animal:a, t:entry, point:origin.clone().addScaledVector(dir, t) };
+    const size = a.cfg.size || 1.0;
+    const baseR = (BEAST_HIT[a.kind] || 0.72) * size;
+    const r = baseR + extra;
+    const ground = a.group.position.y;
+    const y0 = ground + size*0.30, y1 = ground + size*1.05;
+    let bestPerp = 1e9, bestT = -1;
+    for(let k=0;k<5;k++){
+      _capsP.set(a.x, y0 + (y1-y0)*(k/4), a.z);
+      const oc = _capsP.clone().sub(origin);
+      const t = oc.dot(dir);
+      if(t < 0 || t > maxDist) continue;
+      const perp = oc.addScaledVector(dir, -t).length();
+      if(perp < bestPerp){ bestPerp = perp; bestT = t; }
+    }
+    if(bestT < 0 || bestPerp > r) continue;
+    const entry = Math.max(0, bestT - Math.sqrt(Math.max(0, r*r - bestPerp*bestPerp)));
+    if(!best || entry < best.t) best = { animal:a, t:entry, point:origin.clone().addScaledVector(dir, bestT), perp:bestPerp };
   }
   return best;
 }
