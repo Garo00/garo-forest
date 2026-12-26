@@ -2840,7 +2840,10 @@ function buildChunkProps(cx, cz, dist, px, pz){
     if(Math.hypot(x-CAVE.x,z-CAVE.z) < CAVE.plateauR+6) continue;
     const h = groundAt(x,z);
     const sl = Math.max(Math.abs(groundAt(x+2,z)-h), Math.abs(groundAt(x,z+2)-h));
-    if(sl > 1.6) continue;
+    // SLOPE: trees were cut off above a 1.6 m rise over 2 m (about 39 degrees), which is why every
+    // steep hillside was a bare green mass. A forest grows on a hillside; 2.3 m over 2 m (49 degrees)
+    // keeps them off cliffs but puts them on the slopes.
+    if(sl > 2.3) continue;
     const grove = fbm(x*0.010+31, z*0.010+17, 3);
     const clear = fbm(x*0.030+91, z*0.030+57, 2);
     if(grove < 0.08) continue;
@@ -4916,6 +4919,36 @@ window.__impBatchStats = function(){
 // One instanced draw call per asset type per chunk, so a hundred boulders cost the
 // same as one. Placement comes from the chunk builder; this only draws.
 const SCATTER_GEO = {};
+// NEAR FADE: a scatter prop at arm's length fills a third of the frame - a fern frond or a trunk
+// right on the lens looks like a bug, not like undergrowth. Collapse the prop toward its own origin
+// as the camera enters it, the same trick the grass cards use, so walking into a fern reads as
+// walking through it. No transparency, no sorting, no per-frame CPU cost.
+function nearFadePatch(mat){
+  if(!mat || mat.userData._nearFade) return mat;
+  mat.userData._nearFade = true;
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = function(sh, r){
+    if(prev) prev.call(this, sh, r);
+    sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>',
+      `#include <begin_vertex>
+       {
+         vec3 _ip = transformed;
+         #ifdef USE_INSTANCING
+           _ip = (instanceMatrix * vec4(transformed, 1.0)).xyz;
+         #endif
+         float _nd = length((modelViewMatrix * vec4(_ip, 1.0)).xyz);
+         transformed *= smoothstep(0.55, 2.1, _nd);
+       }`);
+  };
+  mat.needsUpdate = true;
+  return mat;
+}
+// the tree leaf cards are the other thing that fills the lens when the camera is inside a canopy
+try{
+  if(typeof LEAF_MAT_BROAD!=='undefined') nearFadePatch(LEAF_MAT_BROAD);
+  if(typeof LEAF_MAT_PINE!=='undefined') nearFadePatch(LEAF_MAT_PINE);
+}catch(e){ window.__nearFadeErr = String(e).slice(0,80); }
+
 function scatterMesh(key, list){
   if(!list || !list.length) return null;
   if(!SCATTER_GEO[key]){
@@ -4939,7 +4972,7 @@ function scatterMesh(key, list){
       geo:src.geometry.clone(),
       // rock-type props always take the scanned rock material: at least one of these
       // exports carries a pale, near-white albedo and reads as a white slab in a wood
-      mat: rockMat || src.material,
+      mat: nearFadePatch(rockMat || src.material),
       mw:new THREE.Matrix4().multiplyMatrices(norm, src.matrixWorld.clone())
     }));
   }
