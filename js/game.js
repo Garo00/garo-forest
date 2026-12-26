@@ -5493,6 +5493,21 @@ function blockedAt(x,z){
   return false;
 }
 
+// the collider in the way at a point, nearest centre first: used only by the slide
+function nearestBlocker(x, z){
+  let best = null, bd = 1e9;
+  for(let i=0;i<COLLIDERS.length;i++){
+    const c = COLLIDERS[i];
+    const dx = x-c.x, dz = z-c.z;
+    const rr = c.r + player.radius;
+    if(dx*dx + dz*dz < rr*rr){
+      const d = dx*dx + dz*dz;
+      if(d < bd){ bd = d; best = c; }
+    }
+  }
+  return best;
+}
+
 function updatePlayer(dt){
   // input vector
   let ix=0, iz=0;
@@ -5530,8 +5545,33 @@ function updatePlayer(dt){
   if(moving){
     const nx = player.x + mx*spd*dt;
     const nz = player.z + mz*spd*dt;
-    if(!blockedAt(nx, player.z)) player.x = nx;
-    if(!blockedAt(player.x, nz)) player.z = nz;
+    let movedX = false, movedZ = false;
+    if(!blockedAt(nx, player.z)){ player.x = nx; movedX = true; }
+    if(!blockedAt(player.x, nz)){ player.z = nz; movedZ = true; }
+    // NEARLY HEAD-ON AT A TRUNK. Blocking each axis on its own is right when one axis is free:
+    // that is what slides him round a tree he approaches at an angle. Walk almost straight at the
+    // trunk, though, and both axes are blocked on the same frame, so he stops dead and the tree
+    // feels like a wall. Measured: at a 0.35 m aim offset he held 0.87 m from the trunk for five
+    // seconds without moving a centimetre. So when neither axis can move, project the intended
+    // movement onto the tangent of the blocker's contact normal and take that: the small sideways
+    // component survives and he rounds the trunk over a second or two instead of sticking.
+    if(!movedX && !movedZ){
+      const c = nearestBlocker(nx, nz);
+      if(c){
+        const dx = player.x - c.x, dz = player.z - c.z;
+        const L = Math.hypot(dx, dz) || 1;
+        const tx = -dz/L, tz = dx/L;              // tangent to the contact normal
+        const along = mx*tx + mz*tz;
+        // 0.12, not 0: dead-on, the tangential component is only numerical noise, and a player who
+        // walks straight at a trunk should stop against it rather than drift round it. The measured
+        // dead-on case stops at 0.81 m, which is trunk plus player radius, and stays there.
+        if(Math.abs(along) > 0.12){
+          const sx = player.x + tx*along*spd*dt;
+          const sz = player.z + tz*along*spd*dt;
+          if(!blockedAt(sx, sz)){ player.x = sx; player.z = sz; }
+        }
+      }
+    }
     player.bob += dt*spd*1.6;
   } else {
     player.bob += dt*2.0;
