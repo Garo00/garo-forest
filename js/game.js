@@ -7749,7 +7749,14 @@ function resize(){
 // rig, halving the pixel count more than doubled the frame rate. 1.25 is the cap; the
 // adaptive step below takes it further down if the frame rate still misses 30.
 let PR = Math.min(window.devicePixelRatio||1, 1.25);
-function applyPR(){ renderer.setPixelRatio(PR); resize(); }
+// RENDER SCALE: the frame is fill-rate bound, not geometry bound (measured: quartering the
+// pixels gave 4.8x on the scene pass). RS renders into a smaller drawing buffer and lets the
+// browser upscale the canvas, the cheapest real win available on a phone.
+// #rs=0.5 in the address, or window.__setRS(0.5) from a driver.
+let RS = (()=>{ const m=/[#&]rs=([0-9.]+)/.exec(location.href); return m ? Math.max(0.25, Math.min(1, +m[1])) : 1.0; })();
+function applyPR(){ renderer.setPixelRatio(PR*RS); resize(); }
+window.__setRS = (v)=>{ RS = Math.max(0.25, Math.min(1, +v||1)); applyPR(); return RS; };
+window.__getRS = ()=>RS;
 // ---- post: one desaturation pass, after tone mapping ----
 // Every albedo in the world was graded down to 0.14-0.24 saturation and the frame still
 // measured 0.63: the green is manufactured downstream, by a warm sun through ACES and
