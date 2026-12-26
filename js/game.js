@@ -2833,13 +2833,13 @@ function buildChunkProps(cx, cz, dist, px, pz){
   const planted = [];
   for(let i=0;i<treeTries;i++){
     const x = x0 + rnd()*CH, z = z0 + rnd()*CH;
-    if(terrainHeight(x,z) < SEA_Y+1.2) continue;
+    if(groundAt(x,z) < SEA_Y+1.2) continue;
     if(coastInfo(x,z).d < coastInfo(x,z).sandW+2.0) continue;
     if(riverInfo(x,z).d < RIVER_HW+3.0) continue;
     if(trailDist(x,z) < 3.2) continue;
     if(Math.hypot(x-CAVE.x,z-CAVE.z) < CAVE.plateauR+6) continue;
-    const h = terrainHeight(x,z);
-    const sl = Math.max(Math.abs(terrainHeight(x+2,z)-h), Math.abs(terrainHeight(x,z+2)-h));
+    const h = groundAt(x,z);
+    const sl = Math.max(Math.abs(groundAt(x+2,z)-h), Math.abs(groundAt(x,z+2)-h));
     if(sl > 1.6) continue;
     const grove = fbm(x*0.010+31, z*0.010+17, 3);
     const clear = fbm(x*0.030+91, z*0.030+57, 2);
@@ -2886,7 +2886,7 @@ function buildChunkProps(cx, cz, dist, px, pz){
       const x = p.x + Math.cos(a)*d, z = p.z + Math.sin(a)*d;
       const coin = rnd() < 0.45;
       if(Math.hypot(x-px, z-pz) > KID_R) continue;
-      const h = terrainHeight(x,z);
+      const h = groundAt(x,z);
       if(h < SEA_Y+1.2) continue;
       if(riverInfo(x,z).d < RIVER_HW+2.0) continue;
       if(trailDist(x,z) < 2.6) continue;
@@ -2905,7 +2905,7 @@ function buildChunkProps(cx, cz, dist, px, pz){
     const extra = 2 + Math.floor(rnd()*3);
     for(let i=0;i<extra;i++){
       const x = x0 + rnd()*CH, z = z0 + rnd()*CH;
-      const h = terrainHeight(x,z);
+      const h = groundAt(x,z);
       if(h < SEA_Y+1.5) continue;
       if(riverInfo(x,z).d < RIVER_HW+2.5) continue;
       if(trailDist(x,z) < 3.0) continue;
@@ -2925,7 +2925,7 @@ function buildChunkProps(cx, cz, dist, px, pz){
     const x = x0 + rnd()*CH, z = z0 + rnd()*CH;
     // a stone whose base is under the water plane reads as a bug, not as scenery: keep the
     // whole body above the waterline, not just its centre
-    const h = terrainHeight(x,z);
+    const h = groundAt(x,z);
     const s0 = 0.35+rnd()*1.25;
     if(h < SEA_Y + 0.6 + s0*0.75) continue;
     const s = s0;
@@ -2944,7 +2944,7 @@ function buildChunkProps(cx, cz, dist, px, pz){
     const stacks = 2 + Math.floor(rnd()*4);
     for(let i=0;i<stacks;i++){
       const x = x0 + rnd()*CH, z = z0 + rnd()*CH;
-      const h0 = terrainHeight(x,z);
+      const h0 = groundAt(x,z);
       if(h0 < SEA_Y+2) continue;
       const s = 2.2 + rnd()*2.6;
       const g = 0.34+rnd()*0.14;
@@ -2965,7 +2965,7 @@ function buildChunkProps(cx, cz, dist, px, pz){
     const scree = 8 + Math.floor(rnd()*10);
     for(let i=0;i<scree;i++){
       const x = x0 + rnd()*CH, z = z0 + rnd()*CH;
-      const h0 = terrainHeight(x,z);
+      const h0 = groundAt(x,z);
       if(h0 < SEA_Y+2) continue;
       const s = 0.25 + rnd()*0.7;
       const g = 0.21+rnd()*0.10;
@@ -2979,7 +2979,7 @@ function buildChunkProps(cx, cz, dist, px, pz){
   {
     const dxb = LANDMARK_BUTTE.x - (x0+CH/2), dzb = LANDMARK_BUTTE.z - (z0+CH/2);
     if(Math.abs(dxb) < CH*0.5 && Math.abs(dzb) < CH*0.5){   // one chunk only, or it is built twice
-      const bx = LANDMARK_BUTTE.x, bz = LANDMARK_BUTTE.z, h0 = terrainHeight(bx,bz);
+      const bx = LANDMARK_BUTTE.x, bz = LANDMARK_BUTTE.z, h0 = groundAt(bx,bz);
       const rad = LANDMARK_BUTTE.r, hh = LANDMARK_BUTTE.h;
       // a mesa: broad base, sheer wall, flat cap, scree apron
       // one sheer mass with two ledges and a wide flat cap: the outline has to read
@@ -3001,7 +3001,7 @@ function buildChunkProps(cx, cz, dist, px, pz){
     const n = 1 + Math.floor(rnd()*2);
     for(let i=0;i<n;i++){
       const x = x0 + 14 + rnd()*(CH-28), z = z0 + 14 + rnd()*(CH-28);
-      const h0 = terrainHeight(x,z);
+      const h0 = groundAt(x,z);
       if(h0 < SEA_Y+2) continue;
       const rad = 4.0+rnd()*4.0, hh = 5+rnd()*7, layers = 2;
       for(let L=0;L<layers;L++){
@@ -3021,7 +3021,7 @@ function buildChunkProps(cx, cz, dist, px, pz){
     const blades = 0;   // grass now lives in the player-centred field (03c-grass.js)
     for(let i=0;i<blades;i++){
       const x = x0 + rnd()*CH, z = z0 + rnd()*CH;
-      const h = terrainHeight(x,z);
+      const h = groundAt(x,z);
       if(h < SEA_Y+1.0) continue;
       if(coastInfo(x,z).d < coastInfo(x,z).sandW+0.6) continue;
       if(riverInfo(x,z).d < RIVER_HW+0.8) continue;
@@ -3042,7 +3042,7 @@ function buildChunkProps(cx, cz, dist, px, pz){
   if(dist < GRASS_R){
     const cover = (n, fn)=>{ for(let i=0;i<n;i++){
       const x = x0 + rnd()*CH, z = z0 + rnd()*CH;
-      const h = terrainHeight(x,z);
+      const h = groundAt(x,z);
       if(h < SEA_Y+1.0) return;
       if(riverInfo(x,z).d < RIVER_HW+0.8) return;
       if(trailDist(x,z) < 2.0) return;
@@ -3091,11 +3091,11 @@ function buildChunkProps(cx, cz, dist, px, pz){
       opts = opts || {};
       for(let i=0;i<n;i++){
         const x = x0 + rnd()*CH, z = z0 + rnd()*CH;
-        const h = terrainHeight(x,z);
+        const h = groundAt(x,z);
         if(h < SEA_Y+0.8) continue;
         if(riverInfo(x,z).d < RIVER_HW+1.0) continue;
         if(trailDist(x,z) < 2.2) continue;
-        if(opts.slope && Math.abs(terrainHeight(x+2,z)-h) + Math.abs(terrainHeight(x,z+2)-h) < opts.slope) continue;
+        if(opts.slope && Math.abs(groundAt(x+2,z)-h) + Math.abs(groundAt(x,z+2)-h) < opts.slope) continue;
         const s = s0 + rnd()*(s1-s0);
         (scatter[key] = scatter[key] || []).push({
           x:x, y:h - s*0.04, z:z, s:s,
@@ -3129,7 +3129,7 @@ function buildChunkProps(cx, cz, dist, px, pz){
     const putBill = (sp, n, s0, s1)=>{
       for(let i=0;i<n;i++){
         const x = x0 + rnd()*CH, z = z0 + rnd()*CH;
-        const h = terrainHeight(x,z);
+        const h = groundAt(x,z);
         if(h < SEA_Y+0.8) continue;
         if(riverInfo(x,z).d < RIVER_HW+0.8) continue;
         if(trailDist(x,z) < 1.6) continue;
@@ -3147,7 +3147,7 @@ function buildChunkProps(cx, cz, dist, px, pz){
       for(let i=0;i<n;i++){
         const a = rnd()*6.283, d = 1.0 + rnd()*4.0;
         const x = p.x + Math.cos(a)*d, z = p.z + Math.sin(a)*d;
-        const h = terrainHeight(x,z);
+        const h = groundAt(x,z);
         if(h < SEA_Y+0.8) continue;
         if(riverInfo(x,z).d < RIVER_HW+0.8) continue;
         const kind2 = rnd() < 0.55 ? 'leaf_litter' : (rnd() < 0.6 ? 'forest_floor' : 'moss_overlay');
@@ -3182,6 +3182,28 @@ function buildChunkProps(cx, cz, dist, px, pz){
   return {mesh:mesh, barkMesh:barkMesh, colliders:colliders, cards:cards, bills:bills, billsBroad:billsBroad, billsDead:billsDead, imps:imps, scatter:scatter, decals:decals, trees:planted.length, fullTrees:fullTrees, kids:kids, birches:birches, parts:parts};
 }
 
+// ---------- props on the DRAWN surface, not the analytic one ----------
+// The chunk mesh samples terrainHeight on a 24 / 10 / 4 grid and interpolates between those
+// samples. On a curved slope the analytic surface bulges above the drawn one, so every prop
+// placed at terrainHeight(x,z) hung in the air above the hillside with its shadow downhill -
+// the floating logs and rocks. Everything placed inside a chunk is snapped to that chunk's own
+// mesh by raycast.
+let GY = null;
+function groundAt(x, z){ return GY ? GY(x, z) : terrainHeight(x, z); }
+const _gyRay = new THREE.Raycaster(); _gyRay.far = 900;
+const _gyDown = new THREE.Vector3(0, -1, 0), _gyUp = new THREE.Vector3(0, 1, 0);
+function meshGroundFn(mesh){
+  mesh.updateMatrixWorld(true);
+  return (x, z) => {
+    _gyRay.set(new THREE.Vector3(x, 500, z), _gyDown);
+    let hits = _gyRay.intersectObject(mesh, false);
+    if(hits.length) return hits[0].point.y;
+    _gyRay.set(new THREE.Vector3(x, 500, z), _gyUp);
+    hits = _gyRay.intersectObject(mesh, false);
+    return hits.length ? hits[0].point.y : terrainHeight(x, z);
+  };
+}
+
 // ---------- chunk manager ----------
 const World = {
   group: new THREE.Group(),
@@ -3204,7 +3226,8 @@ const World = {
     const g = new THREE.Group();
     const lod = this.lodFor(dist);
     const segs = lod===0? 24 : lod===1? 10 : 4;   // finer near the player: flat-shaded face edges were reading as hairlines on the grass
-    g.add(buildChunkTerrainMesh(cx,cz,segs));
+    const _terMesh = buildChunkTerrainMesh(cx,cz,segs);
+    g.add(_terMesh);
     // standing water in the swamp: a flat sheet at the water table, hidden by any land above it
     const wc = regionAt(cx*CH+CH_OFF+CH/2, cz*CH+CH_OFF+CH/2);
     if((wc.swamp||0) > 0.28){
@@ -3242,7 +3265,10 @@ const World = {
     }
     let impKeys = [];
     if(dist < PROP_R){
-      const pr = buildChunkProps(cx,cz,dist,this.lastPx,this.lastPz);
+      GY = meshGroundFn(_terMesh);
+      let pr;
+      try{ pr = buildChunkProps(cx,cz,dist,this.lastPx,this.lastPz); }
+      finally { GY = null; }
       impKeys = pr.imps ? Object.keys(pr.imps) : [];
       if(pr.mesh){ g.add(pr.mesh); g.userData.parts = pr.parts; }
       if(pr.barkMesh){ g.add(pr.barkMesh); }
