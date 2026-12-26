@@ -2416,7 +2416,7 @@ const C_SAND = new THREE.Color(0x67603f), C_WET = new THREE.Color(0x4e4b34),
       C_BED = new THREE.Color(0x4d4936), C_ROCK = new THREE.Color(0x6b6659),
       C_SNOW = new THREE.Color(0xdde6ea), C_DIRT = new THREE.Color(0x6b6044),
       C_SCREE = new THREE.Color(0x6f6a5e), C_MUD = new THREE.Color(0x8a6f4a),
-      C_DRY = new THREE.Color(0x87924e), C_DAMP = new THREE.Color(0x2f4a27),
+      C_DRY = new THREE.Color(0x8f9463), C_DAMP = new THREE.Color(0x44553c),
       C_FOAM = new THREE.Color(0xd8dcc8);
       C_CRAG = new THREE.Color(0x565148);
 
@@ -2473,7 +2473,7 @@ function terrainColorAt(x, z, h, slope, out){
   const m1 = fbm(x*0.0125+7.3, z*0.0125+3.1, 3);
   const m2 = fbm(x*0.055+41.7, z*0.055+17.9, 2);
   out.lerp(C_DRY,  clamp01((m1-0.42)/0.30)*0.20);
-  out.lerp(C_DAMP, clamp01((m2-0.48)/0.32)*0.48);
+  out.lerp(C_DAMP, clamp01((m2-0.48)/0.32)*0.30);
 
   // trail to the cave, with a mottled edge so it does not read as a painted stripe
   const td = trailDist(x,z);
@@ -2518,6 +2518,16 @@ function terrainColorAt(x, z, h, slope, out){
   // the palette is authored as sRGB hex but three treats vertex colours as linear,
   // so without this every region renders washed out and pale
   if(out.convertSRGBToLinear) out.convertSRGBToLinear();
+  // and the hexes themselves are dark greens: converted to linear the ground at spawn
+  // measured 0.012/0.018/0.004 - about 4% grey - which is why the near field read as a
+  // black carpet on a phone while the fogged distance looked lit. A gamma lift raises
+  // the shadowed greens without touching the snow line or the rock.
+  out.setRGB(Math.pow(out.r,0.66), Math.pow(out.g,0.66), Math.pow(out.b,0.66));
+  // and the greens are still the vivid ones the palette was authored with. Pulling each
+  // vertex a fifth of the way to its own luminance keeps the region hue but takes the
+  // neon out, which is the "very very saturated" note.
+  const lum = 0.2126*out.r + 0.7152*out.g + 0.0722*out.b;
+  out.r += (lum-out.r)*0.50; out.g += (lum-out.g)*0.50; out.b += (lum-out.b)*0.50;
   return out;
 }
 
@@ -3439,7 +3449,9 @@ function makeGrassTuftTexture(){
     const w=2.0+rnd()*3.2;
     const g=150+Math.floor(rnd()*95);
     const tipx=x0+bend, tipy=S-1-h;
-    c.fillStyle='rgba('+Math.floor(g*0.80)+','+g+','+Math.floor(g*0.50)+',1)';
+    // the blades carry most of the frame's green: at 0.80/0.50 against the green the
+    // tuft also gets from its instance colour, the product was the saturated carpet
+    c.fillStyle='rgba('+Math.floor(g*0.94)+','+g+','+Math.floor(g*0.80)+',1)';
     c.beginPath();
     c.moveTo(x0-w, S);
     c.quadraticCurveTo(x0-w*0.5+bend*0.35, S-1-h*0.55, tipx, tipy);
@@ -3451,8 +3463,8 @@ function makeGrassTuftTexture(){
   // and the field reads as a painted carpet instead of depth
   c.globalCompositeOperation='source-atop';
   const gr=c.createLinearGradient(0,S,0,S*0.18);
-  gr.addColorStop(0,'rgba(6,16,4,0.62)');
-  gr.addColorStop(0.45,'rgba(10,22,6,0.22)');
+  gr.addColorStop(0,'rgba(14,20,12,0.40)');
+  gr.addColorStop(0.45,'rgba(18,24,14,0.14)');
   gr.addColorStop(1,'rgba(255,255,255,0.10)');
   c.fillStyle=gr; c.fillRect(0,0,S,S);
   c.globalCompositeOperation='source-over';
@@ -4444,11 +4456,11 @@ function gfPlace(px, pz){
   const sc = 0.58 + R()*0.40;   // smaller cards, more of them
   const w = sc*(0.32 + R()*0.26);
   const hh = (0.17 + R()*0.20)*tall*clsK;
-  const shade = (0.50 + R()*0.34) * dark;
+  const shade = (0.74 + R()*0.26) * dark;
   const dry = R() < 0.08;
   // pulled down toward the floor's own green: a tuft that is brighter than the ground
   // it grows out of reads as a sticker laid on top of it
-  const green = (regionAt(x,z).desert>0.55 || dry) ? 0x848b52 : 0x6d8f48;
+  const green = (regionAt(x,z).desert>0.55 || dry) ? 0x9a9a72 : 0x849566;
   // a slight lean so the cards are not all parallel planes: the field stops
   // reading as a wall of upright quads
   _m4.compose(_tr.set(x, h + hh*0.5 - 0.03, z),
@@ -4472,8 +4484,8 @@ function cdTexture(){
   const c=document.createElement('canvas'); c.width=c.height=64;
   const x=c.getContext('2d');
   const g=x.createRadialGradient(32,32,1,32,32,32);
-  g.addColorStop(0,'rgba(8,12,6,0.62)');
-  g.addColorStop(0.45,'rgba(8,12,6,0.34)');
+  g.addColorStop(0,'rgba(8,12,6,0.34)');
+  g.addColorStop(0.45,'rgba(8,12,6,0.18)');
   g.addColorStop(1,'rgba(8,12,6,0)');
   x.fillStyle=g; x.fillRect(0,0,64,64);
   const t=new THREE.CanvasTexture(c); t.minFilter=THREE.LinearFilter; return t;
@@ -6875,19 +6887,64 @@ function resize(){
 }
 let PR = Math.min(window.devicePixelRatio||1, 1.6);
 function applyPR(){ renderer.setPixelRatio(PR); resize(); }
+// ---- post: one desaturation pass, after tone mapping ----
+// Every albedo in the world was graded down to 0.14-0.24 saturation and the frame still
+// measured 0.63: the green is manufactured downstream, by a warm sun through ACES and
+// then the sRGB encode pulling the darks apart. So the cut happens where it is made.
+const POST = { on:true, k:0.15, rt:null, scene:null, cam:null, quad:null, w:0, h:0 };
+function postInit(){
+  POST.scene = new THREE.Scene();
+  POST.cam = new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+  POST.quad = new THREE.Mesh(new THREE.PlaneGeometry(2,2), new THREE.ShaderMaterial({
+    uniforms:{ tDiffuse:{value:null}, uDesat:{value:POST.k} },
+    vertexShader:'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.0,1.0); }',
+    fragmentShader:[
+      'uniform sampler2D tDiffuse; uniform float uDesat; varying vec2 vUv;',
+      'void main(){',
+      '  vec3 c = texture2D(tDiffuse, vUv).rgb;',
+      '  float l = dot(c, vec3(0.2126,0.7152,0.0722));',
+      '  c = mix(c, vec3(l), uDesat);',
+      '  c = pow(max(c, vec3(0.0)), vec3(1.0/2.2));',
+      '  gl_FragColor = vec4(c, 1.0);',
+      '}'].join('\n'),
+    depthTest:false, depthWrite:false
+  }));
+  POST.scene.add(POST.quad);
+}
+function postSize(){
+  const v = new THREE.Vector2(); renderer.getDrawingBufferSize(v);
+  if(POST.rt && POST.w===v.x && POST.h===v.y) return;
+  POST.w = v.x; POST.h = v.y;
+  if(POST.rt) POST.rt.dispose();
+  POST.rt = new THREE.WebGLRenderTarget(v.x, v.y, {minFilter:THREE.LinearFilter, magFilter:THREE.LinearFilter, depthBuffer:true, stencilBuffer:false});
+}
+function postRender(){
+  if(!POST.on){ renderer.render(scene, camera); return; }
+  postSize();                       // creates the target on the first frame: checking
+                                    // POST.rt before calling this fell back to the plain
+                                    // render forever and the pass never ran
+  if(!POST.rt){ renderer.render(scene, camera); return; }
+  renderer.setRenderTarget(POST.rt);
+  renderer.render(scene, camera);
+  renderer.setRenderTarget(null);
+  POST.quad.material.uniforms.tDiffuse.value = POST.rt.texture;
+  POST.quad.material.uniforms.uDesat.value = POST.k;
+  renderer.render(POST.scene, POST.cam);
+}
+
 applyPR();
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', ()=>setTimeout(resize,150));
 
 // lights
-const hemi = new THREE.HemisphereLight(0xbdd3e2, 0x5c6440, 0.46);
+const hemi = new THREE.HemisphereLight(0xc2d6e4, 0x4b5450, 0.42);
 scene.add(hemi);
 // a phone screen in daylight turns a crushed shadow into mud, so the floor of the
 // exposure is held up a little: enough to keep a dark stand readable, not enough to
 // flatten the mood
-const amb = new THREE.AmbientLight(0x55604f, 0.26);   // shadows must read dark green, never black
+const amb = new THREE.AmbientLight(0x4c5566, 0.26);   // shadows read cool blue, not black and not green
 scene.add(amb);
-const sun = new THREE.DirectionalLight(0xffe0bb, 1.85);   // low and warm: the light has to beat the fill or nothing casts
+const sun = new THREE.DirectionalLight(0xffd3a0, 1.85);   // low and warm: the light has to beat the fill or nothing casts
 sun.position.copy(SUN_OFFSET);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048,2048);
@@ -8035,12 +8092,16 @@ function bootEnvironment(){
     hemi.color.setHex(0x9ec6f2);          // the sky half: blue, so shade is blue
     hemi.groundColor.setHex(0x6d5a38);    // the bounce half: warm earth
     amb.color.setHex(0x8fb6e0);
-    amb.intensity = GRADE === 'c' ? 0.16 : 0.20;
+    amb.intensity = GRADE === 'c' ? 0.22 : 0.26;   // shade lifts toward blue, never black
     // warm haze, pushed out so the tree line stays readable
-    const haze = new THREE.Color(0xd8c09a).lerp(norm(skyC, 0.4), 0.25);
+    // a cool haze, not a cream one: the warm haze turned the far tree line into a
+    // white band on the horizon instead of washing it toward the sky
+    const haze = new THREE.Color(0xc6d2d8).lerp(norm(skyC, 0.4), 0.45);
     if(scene.fog){
       scene.fog.color.copy(haze);
-      scene.fog.density = GRADE === 'c' ? 0.0030 : 0.0037;
+      // distance has to wash out: at 0.0037 the far tree line was as saturated as the
+      // grass at his feet, which is why the world had no depth
+      scene.fog.density = GRADE === 'c' ? 0.0042 : 0.0048;
     }
     renderer.setClearColor(haze.getHex(), 1);
     window.__envOK = true;
@@ -8050,7 +8111,8 @@ function bootEnvironment(){
 // ---- key light: warm, low, long shadows; the tone map does the rest ----
 (function lightingPass(){
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = GRADE === 'c' ? 1.30 : 1.18;   // one exposure for every pass, so frames compare
+  // 1.18-1.30 clipped the meadow to flat green: the highlights had nowhere to go.
+  renderer.toneMappingExposure = GRADE === 'c' ? 1.40 : 1.36;   // one exposure for every pass, so frames compare
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   // low warm key, blue sky fill: shadowed sides have to pick up sky, not grey out
   sun.color.setHex(0xffc98c);
@@ -8130,6 +8192,7 @@ setupWeapons();
 player.y = terrainHeight(player.x, player.z);
 
 // ---------- loop ----------
+if(typeof postInit==='function') postInit();
 const clock = new THREE.Clock();
 let frames=0, fpsAcc=0, fps=0, fpsSamples=[], slowTime=0, quality=2;
 const hud=document.getElementById('hud');
@@ -8141,7 +8204,10 @@ window.addEventListener('keydown', e=>{ if(e.code==='KeyF'){ showHud=!showHud; h
 
 function tick(){
  try{
-  const dt = Math.min(clock.getDelta(), 0.05);
+  // a 0.05 cap means anything under 20 fps plays in slow motion: reloads, the death
+  // countdown and every animal step run slower than the clock on the wall. 0.1 keeps
+  // real time down to 10 fps, which is where a mid-range phone actually sits.
+  const dt = Math.min(clock.getDelta(), 0.10);
   const t = clock.elapsedTime;
   if(typeof _glbTickAnimators === 'function') _glbTickAnimators(dt);
   water.mat.uniforms.uTime.value = t;
@@ -8170,7 +8236,7 @@ function tick(){
   sun.position.set(player.x+SUN_OFFSET.x, player.y+SUN_OFFSET.y, player.z+SUN_OFFSET.z);
   sun.target.position.set(player.x, player.y, player.z);
   sun.target.updateMatrixWorld();
-  renderer.render(scene, camera);
+  if(typeof postRender==='function') postRender(); else renderer.render(scene, camera);
 
   frames++; fpsAcc += dt;
   if(fpsAcc >= 0.5){
