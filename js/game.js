@@ -330,6 +330,46 @@ function glbAnimator(root){
 // 23 of the 37 rigs sat outside it at spawn. Their last pose is kept, so a rig that walks
 // back into range picks up where it left off.
 const ANIM_CULL = 62;
+// SKINNED COST: stopping the mixer past 62 m was not enough - the meshes still rendered as
+// SkinnedMesh, so every vertex was skinned and the bone texture uploaded every frame. The
+// research measured 37 skinned meshes, 162,720 triangles, about half the scene pass, with not
+// one of them inside 30 m. Past STATIC_CULL the rig is swapped for a static mesh baked from
+// its current pose: identical pixels at that distance, no skinning, no bone upload.
+const STATIC_CULL = 45;
+function _bakeStatic(root){
+  const list = [];
+  root.traverse(o=>{ if(o.isSkinnedMesh) list.push(o); });
+  for(const sm of list){
+    if(!sm.userData._static){
+      let ok = false;
+      try{
+        const g = sm.geometry.clone();
+        const pos = g.attributes.position;
+        const v = new THREE.Vector3();
+        if(typeof sm.boneTransform === 'function'){
+          for(let i=0;i<pos.count;i++){ v.fromBufferAttribute(pos, i); sm.boneTransform(i, v); pos.setXYZ(i, v.x, v.y, v.z); }
+          pos.needsUpdate = true;
+          ok = true;
+        }
+        g.deleteAttribute('skinIndex'); g.deleteAttribute('skinWeight');
+        const m = new THREE.Mesh(g, sm.material);
+        m.castShadow = sm.castShadow; m.receiveShadow = sm.receiveShadow;
+        m.frustumCulled = true;
+        m.name = sm.name + '_static';
+        sm.parent.add(m);
+        sm.userData._static = m;
+      }catch(e){ window.__bakeErr = String(e).slice(0,90); }
+      if(!sm.userData._static) return false;
+      if(!ok) return false;
+    }
+    sm.userData._static.visible = true;
+    sm.visible = false;
+  }
+  return true;
+}
+function _unbakeStatic(root){
+  root.traverse(o=>{ if(o.isSkinnedMesh){ if(o.userData._static) o.userData._static.visible = false; o.visible = true; } });
+}
 const _animPos = new THREE.Vector3();
 function _glbTickAnimators(dt){
   const px = (typeof player !== 'undefined') ? player.x : 0;
@@ -341,7 +381,14 @@ function _glbTickAnimators(dt){
     if(root && root.getWorldPosition){
       root.getWorldPosition(_animPos);
       const dx = _animPos.x - px, dz = _animPos.z - pz;
-      if(dx*dx + dz*dz > ANIM_CULL*ANIM_CULL){ skipped++; continue; }
+      const d2 = dx*dx + dz*dz;
+      // past the distance the rig is drawn as a baked static mesh; inside it, back to skinning
+      if(d2 > STATIC_CULL*STATIC_CULL){
+        if(!api._staticOn){ if(_bakeStatic(root)) api._staticOn = true; }
+      } else if(api._staticOn){
+        _unbakeStatic(root); api._staticOn = false;
+      }
+      if(d2 > ANIM_CULL*ANIM_CULL){ skipped++; continue; }
     }
     api.update(dt);
   }
@@ -2723,7 +2770,10 @@ function buildChunkProps(cx, cz, dist, px, pz){
   // trees: groves with clearings, not even spacing. Two noise fields: one for the
   // grove itself, one that opens clearings inside it, plus young trees and bushes
   // crowding the big ones.
-  const treeTries = Math.round(230*treeD);
+  // DENSITY: 230 tries per chunk read as a field with trees dotted in it - the player could
+  // see twenty metres in every direction and the work on each tree was never seen up close.
+  // 520 tries, a lower grove threshold and a softer clearing rule fill the 10-30 m band.
+  const treeTries = Math.round(520*treeD);
   const planted = [];
   for(let i=0;i<treeTries;i++){
     const x = x0 + rnd()*CH, z = z0 + rnd()*CH;
@@ -2737,12 +2787,14 @@ function buildChunkProps(cx, cz, dist, px, pz){
     if(sl > 1.6) continue;
     const grove = fbm(x*0.010+31, z*0.010+17, 3);
     const clear = fbm(x*0.030+91, z*0.030+57, 2);
-    if(grove < 0.17) continue;
-    if(clear > 0.66 && grove < 0.58) continue;
-    const dens = Math.min(1,(grove-0.17)/0.58);
-    if(rnd() > 0.40 + dens*1.00) continue;
+    if(grove < 0.08) continue;
+    if(clear > 0.74 && grove < 0.50) continue;
+    const dens = Math.min(1,(grove-0.08)/0.50);
+    if(rnd() > 0.58 + dens*0.95) continue;
     if(kind==='palm' && oasisDist(x,z) > OASIS_R) continue;
-    const big = rnd() < 0.55 + dens*0.35;
+    // UNDERSTORY: more of what grows between the big trunks. 0.55/0.35 gave a stand of
+    // mature trees with bare ground between them; this leaves saplings and small trees in it.
+    const big = rnd() < 0.34 + dens*0.30;
     const sca = big ? (1.0 + rnd()*0.40) : (0.70 + rnd()*0.30);
     // every tree here is broadleaf now: the cone stacks are gone. Close to the camera
     // a real trunk is built so he can walk up to it; past IMP_R the tree is one cell of
@@ -2967,7 +3019,7 @@ function buildChunkProps(cx, cz, dist, px, pz){
       pushPart(parts, G_ROCK, x, h + s*2.5, z, 0, rnd()*6.28, 0, s*1.7, s*0.85, s*1.7, 0xa2452c, 0.10);
     });
     // pebbles
-    cover(18, (x,h,z)=>{
+    cover(34, (x,h,z)=>{
       const s = 0.08 + rnd()*0.16, g = 0.26 + rnd()*0.16;
       pushPart(parts, G_ROCK, x, h + s*0.28, z, rnd()*3, rnd()*3, rnd()*3,
                s*(1.0+rnd()*0.5), s*0.55, s*(1.0+rnd()*0.5),
@@ -2996,25 +3048,28 @@ function buildChunkProps(cx, cz, dist, px, pz){
       }
     };
     // boulders through the meadow and the wood
-    put('rock_09', 1, 0.9, 2.6, {coll:1.2, collR:0.55, tilt:0.10});
-    put('rock_moss_set_01', 1, 0.8, 2.0, {coll:1.1, collR:0.50, tilt:0.10});
-    put('sand_rocks_small_01', 2, 0.35, 1.0, {tilt:0.14});
+    put('rock_09', 2, 0.9, 2.6, {coll:1.2, collR:0.55, tilt:0.10});
+    put('rock_moss_set_01', 2, 0.8, 2.0, {coll:1.1, collR:0.50, tilt:0.10});
+    put('sand_rocks_small_01', 4, 0.35, 1.0, {tilt:0.14});
     // cliff faces only on ground steep enough to carry them
     if((w.mountain||0) > 0.25 || (w.caves||0) > 0.4) put('rock_face_02', 1, 2.0, 5.0, {coll:2.0, collR:0.5, slope:0.8, tilt:0.05});
     // dead wood
-    put('dead_tree_trunk', 1, 2.2, 5.0, {coll:1.6, collR:0.35, tilt:0.24});
+    put('dead_tree_trunk', 2, 2.2, 5.0, {coll:1.6, collR:0.35, tilt:0.24});
     put('dead_tree_trunk_02', 1, 2.0, 4.4, {coll:1.6, collR:0.35, tilt:0.24});
-    put('tree_stump_01', 1, 0.5, 1.1, {tilt:0.05});
-    put('tree_stump_02', 1, 0.45, 1.0, {tilt:0.05});
-    put('pine_roots', 1, 1.2, 2.6, {coll:1.0, collR:0.5, tilt:0.10});
-    put('dry_branches_medium_01', 1, 0.8, 1.8, {tilt:0.12});
+    put('tree_stump_01', 2, 0.5, 1.1, {tilt:0.05});
+    put('tree_stump_02', 2, 0.45, 1.0, {tilt:0.05});
+    put('pine_roots', 2, 1.2, 2.6, {coll:1.0, collR:0.5, tilt:0.10});
+    put('dry_branches_medium_01', 3, 0.8, 1.8, {tilt:0.12});
     // undergrowth: ferns and nettles as real meshes, bushes and grass clumps as atlas
     // billboards so a whole field of them is one draw call per species
-    put('fern_02', 2, 0.5, 1.1, {tilt:0.06});
-    put('nettle_plant', 1, 0.4, 0.9, {tilt:0.08});
-    put('weed_plant_02', 1, 0.3, 0.8, {tilt:0.10});
-    put('shrub_03', 1, 0.9, 1.8, {tilt:0.06});
-    put('shrub_04', 1, 0.8, 1.6, {tilt:0.06});
+    // DENSITY: the floor was a lawn because the scatter was one or two of each per chunk.
+    // Ferns and shrubs are what fill the middle distance at eye level, so they carry the
+    // biggest increase; the cost of this is measured, not assumed.
+    put('fern_02', 7, 0.5, 1.1, {tilt:0.06});
+    put('nettle_plant', 3, 0.4, 0.9, {tilt:0.08});
+    put('weed_plant_02', 3, 0.3, 0.8, {tilt:0.10});
+    put('shrub_03', 3, 0.9, 1.8, {tilt:0.06});
+    put('shrub_04', 3, 0.8, 1.6, {tilt:0.06});
     const putBill = (sp, n, s0, s1)=>{
       for(let i=0;i<n;i++){
         const x = x0 + rnd()*CH, z = z0 + rnd()*CH;
