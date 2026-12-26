@@ -4616,8 +4616,7 @@ function buildImposterMesh(list, key){
   // cull the batch by the bounds of its own instances: frustumCulled was off, so every
   // chunk's imposters drew even with the whole batch behind the camera. The geometry's
   // own bounds are meaningless for an instanced mesh, so compute them from the matrices.
-  try{ if(m.computeBoundingSphere) m.computeBoundingSphere(); m.frustumCulled = true; }
-  catch(e){ m.frustumCulled = false; }
+  impComputeBounds(m);
   m.name = 'imp_'+key;
   return m;
 }
@@ -4634,6 +4633,34 @@ IMP_GROUP.name = 'imposters';
 const IMP_BATCH = {};       // species key -> batch
 const _bZero = new THREE.Matrix4().makeScale(0,0,0);
 
+
+// three r144's InstancedMesh has NO computeBoundingSphere - checked in the page:
+// typeof THREE.InstancedMesh.prototype.computeBoundingSphere === 'undefined'. Every
+// try{ m.computeBoundingSphere() }catch{ m.frustumCulled = false } in this file was
+// therefore silently turning culling OFF, which is why the canopy was submitted every
+// frame. Build the sphere by hand from the instance matrices.
+function impComputeBounds(m){
+  const g = m.geometry;
+  if(!g.boundingSphere) g.computeBoundingSphere();
+  const gr = (g.boundingSphere && g.boundingSphere.radius) || 1;
+  const mat = new THREE.Matrix4(), pos = new THREE.Vector3(), sca = new THREE.Vector3(), q = new THREE.Quaternion();
+  const bb = new THREE.Box3(); const v = new THREE.Vector3();
+  let n = 0;
+  for(let i=0;i<m.count;i++){
+    m.getMatrixAt(i, mat);
+    mat.decompose(pos, q, sca);
+    const r = gr * Math.max(sca.x, sca.y, sca.z);
+    if(r < 1e-4) continue;                     // a collapsed slot draws nothing
+    bb.expandByPoint(v.set(pos.x-r, pos.y-r, pos.z-r));
+    bb.expandByPoint(v.set(pos.x+r, pos.y+r, pos.z+r));
+    n++;
+  }
+  if(!n){ m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0,0,0), 0); m.frustumCulled = true; return; }
+  const c = bb.getCenter(new THREE.Vector3());
+  m.boundingSphere = new THREE.Sphere(c, bb.getSize(new THREE.Vector3()).length()*0.5);
+  m.frustumCulled = true;
+}
+
 function impBatchMake(key, cap){
   const geo = G_IMP.clone();
   geo.setAttribute('aYaw', new THREE.InstancedBufferAttribute(new Float32Array(cap), 1));
@@ -4644,7 +4671,11 @@ function impBatchMake(key, cap){
   m.customDepthMaterial = impDepthMaterial(key);
   m.castShadow = true;
   m.receiveShadow = false;
-  m.frustumCulled = false;          // one batch covers the island: it is never off screen
+  // one batch per species, but cullable: the sphere covers the island, so this is all-or-
+  // nothing per frame - when the canopy is behind the camera the whole batch is skipped.
+  // The old comment here said "it is never off screen", which was only true because the
+  // cull test that would have decided that never ran (the API does not exist in r144).
+  m.frustumCulled = true;
   m.name = 'imp_'+key;
   // every slot starts collapsed, so an empty block draws nothing
   for(let i=0;i<cap;i++) m.instanceMatrix.setXYZW ? m.setMatrixAt(i, _bZero) : m.setMatrixAt(i, _bZero);
@@ -4704,6 +4735,7 @@ function impBatchSet(chunkKey, list, key){
   m.instanceMatrix.needsUpdate = true;
   if(m.instanceColor) m.instanceColor.needsUpdate = true;
   yawA.needsUpdate = true;
+  impComputeBounds(m);
 }
 function impBatchFree(chunkKey, key){
   const b = IMP_BATCH[key];
@@ -9139,14 +9171,14 @@ function tick(){
     const _sorted = rawMsSamples.slice().sort((x,y)=>x-y);
     const _medMs = _sorted[Math.floor(_sorted.length/2)];
     fpsSamples.push(fps); if(fpsSamples.length>8) fpsSamples.shift();
-    if(fpsEl && showFps) fpsEl.textContent = fps.toFixed(0)+' fps';
+    if(fpsEl && showFps) fpsEl.textContent = fps.toFixed(1)+' fps';
     const _sc = window.__perfScene || {calls:0, tris:0};
     window.__perf = { fps:+fps.toFixed(1), ms:+_ms.toFixed(1), medMs:+_medMs.toFixed(1),
                       clamped:+(dt*1000).toFixed(1),          // what the old counter would have counted
                       calls:_sc.calls, tris:_sc.tris,
                       frames:((window.__perf&&window.__perf.frames)||0)+1 };
     if(perfEl && perfOn) perfEl.textContent =
-      fps.toFixed(0)+' fps   '+window.__perf.ms.toFixed(1)+' ms\n'+
+      fps.toFixed(1)+' fps   '+window.__perf.ms.toFixed(1)+' ms\n'+
       _sc.calls+' draws   '+(Math.round(_sc.tris/100)/10).toFixed(1)+'k tris';
 
     // adaptive resolution: drop pixel ratio if we are consistently slow
@@ -9160,7 +9192,7 @@ function tick(){
 
     if(showHud){
       const info = renderer.info.render;
-      hud.textContent = 'fps '+fps.toFixed(0)+'  calls '+info.calls+'  tris '+info.triangles+
+      hud.textContent = 'fps '+fps.toFixed(1)+'  calls '+info.calls+'  tris '+info.triangles+
         '  pr '+PR.toFixed(2)+'\nx '+player.x.toFixed(1)+' z '+player.z.toFixed(1)+' y '+player.y.toFixed(1);
     }
   }
