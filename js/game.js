@@ -738,7 +738,8 @@ const RIVER_PTS = [
   [  60,   0], [ 190, -80], [ 330, -190], [ 470, -330], [ 590, -470]
 ];
 const RIVER_Y0 = 13.0, RIVER_Y1 = -1.9;  // falls from inland high ground to the sea
-const RIVER_HW = 7.5;         // water half width
+const RIVER_HW = 5.2;         // water half width: 7.5 made a 15 m channel the player could stand
+                              // in the middle of with both banks reading as distant strips
 const BANK_W  = 26.0;         // carve blend width
 
 // cave sits on a plateau on a hill, entrance facing south-west (toward spawn)
@@ -1233,7 +1234,9 @@ function buildRiverBed(){
   const pos=[], col=[], idx=[];
   // wet sand under water, not beach sand in sun: the first pass was pale enough to read
   // as a beach strip lying in front of the river
-  const cSand=new THREE.Color(0x6f6551), cGrav=new THREE.Color(0x50493c), cWet=new THREE.Color(0x3f3a2e);
+  // DARK SILT: the bed was pale sand and the surface is thin, so the river composited to the
+  // colour of the bed. A forest river's bed is dark; the surface supplies the light.
+  const cSand=new THREE.Color(0x3b382d), cGrav=new THREE.Color(0x2c2a22), cWet=new THREE.Color(0x23211b);
   const frame=(i)=>{
     const s=RIVER_SAMPLES[i];
     const s0=RIVER_SAMPLES[Math.max(0,i-1)], s1=RIVER_SAMPLES[Math.min(N,i+1)];
@@ -1250,7 +1253,9 @@ function buildRiverBed(){
       const px=s[0]+nx*w, pz=s[1]+nz*w;
       // never float above the ground: on the bank the sand lies on the terrain, in the
       // channel it lies just under the water surface, whichever is lower
-      const y=Math.min(base - 0.10 - 0.20*(1.0-af*af), terrainHeight(px,pz)+0.02);
+      // NEVER above the surface: following the bank up put pale sand quads above the water,
+      // and at eye level they read as hard-edged white blocks floating on the river.
+      const y=Math.min(base - 0.10 - 0.20*(1.0-af*af), terrainHeight(px,pz)+0.02, base - 0.14);
       pos.push(px, y, pz);
       const n=hash2(i*13+7, j*5+3);
       const cc=cSand.clone().lerp(af>0.55? cWet : cGrav, af>0.55? 0.30 : 0.25+0.45*n);
@@ -1288,7 +1293,7 @@ function buildRiverBed(){
     m4.compose(tr.set(x, riverLevel(s[2])-0.14+sz2*0.2, z),
                q.setFromEuler(e.set(srnd()*3, srnd()*3, srnd()*3)),
                sc.set(sz2*(1+srnd()*0.7), sz2*0.55, sz2*(1+srnd()*0.7)));
-    parts.push({geo:bb, matrix:m4.clone(), color: srnd()<0.5?0x7a7263:0x8d8571, jitter:0.22});
+    parts.push({geo:bb, matrix:m4.clone(), color: srnd()<0.5?0x403b31:0x4a443a, jitter:0.22});
   }
   if(parts.length){
     const stones=new THREE.Mesh(mergeParts(parts), new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true}));
@@ -1340,8 +1345,13 @@ function buildWater(){
       uShallow:{value:new THREE.Color(0x4c6b3c)},
       uBed:{value:new THREE.Color(0x5a4a30)},
       uSunDir:{value:new THREE.Vector3(0.4,0.7,0.5).normalize()},
-      uSkyLow:{value:new THREE.Color(0x6b7a6e)},
-      uSkyHigh:{value:new THREE.Color(0x47607a)} },
+      // the mirror has to be as bright as the sky it reflects: these were mid-grey, so a surface
+      // that was 90% reflection still came out darker than the grass beside it and read as tar.
+      uSkyLow:{value:new THREE.Color(0xb8c6c2)},
+      uSkyHigh:{value:new THREE.Color(0x9fbdd8)},
+      // ENVIRONMENT: a cube captured once at boot from the water's own position. A two-colour
+      // sky gradient was all this surface could reflect, which is why it read as wet road.
+      uEnv:{value:null}, uEnvOn:{value:0.0} },
     vertexShader:`
       uniform float uTime; varying vec3 vW; varying float vH; varying float vE;
       attribute float aEdge;
@@ -1355,6 +1365,7 @@ function buildWater(){
       }`,
     fragmentShader:`
       uniform float uTime; uniform vec3 uDeep; uniform vec3 uShallow, uSkyLow, uSkyHigh, uBed, uSunDir;
+      uniform samplerCube uEnv; uniform float uEnvOn;
       varying vec3 vW; varying float vH; varying float vE;
       float hash21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
       float vnoise(vec2 p){
@@ -1374,18 +1385,22 @@ function buildWater(){
         // short wavelengths across the flow as well as along it, with a noise-warped
         // phase: long stretched ripples read as rain blur on tarmac, not as water
         float ph = vnoise(vW.xz*0.6)*3.0 + vnoise(vW.xz*1.7+11.0)*1.3;
-        float rx = sin(vW.x*2.3+uTime*1.7+ph)*0.020
-                 + sin((vW.x+vW.z)*4.7-uTime*2.4+ph*1.7)*0.013
-                 + sin(vW.z*7.3+vW.x*3.1+uTime*3.3)*0.008;
-        float rz = sin(vW.z*2.1-uTime*1.4+ph*0.7)*0.020
-                 + sin((vW.x-vW.z)*5.3+uTime*2.1+ph*1.3)*0.013
-                 + sin(vW.x*8.1-vW.z*4.3-uTime*2.9)*0.008;
+        // amplitude roughly doubled: at 390 px the old 0.02 tilt moved the normal a couple of
+        // degrees and the surface read as flat glass with grit on it
+        float rx = sin(vW.x*2.3+uTime*1.7+ph)*0.042
+                 + sin((vW.x+vW.z)*4.7-uTime*2.4+ph*1.7)*0.026
+                 + sin(vW.z*7.3+vW.x*3.1+uTime*3.3)*0.014;
+        float rz = sin(vW.z*2.1-uTime*1.4+ph*0.7)*0.042
+                 + sin((vW.x-vW.z)*5.3+uTime*2.1+ph*1.3)*0.026
+                 + sin(vW.x*8.1-vW.z*4.3-uTime*2.9)*0.014;
         vec3 N = normalize(vec3(rx, 1.0, rz));
         vec3 V = normalize(cameraPosition - vW);
         // sky reflection: brightness lives here, not in the water colour
         // only the far third of the river picks up the sky: a wide Fresnel made the
         // whole surface pale grey, which read as wet tarmac
-        float fres = pow(1.0 - clamp(dot(N,V),0.0,1.0), 7.0);
+        // 7.0 made the mirror a thin band at the far end; 3.0 turns the whole surface
+        // reflective as it recedes, which is the cue that says water rather than wet stone.
+        float fres = pow(1.0 - clamp(dot(N,V),0.0,1.0), 3.0);
         vec3 R = reflect(-V, N);
         vec3 sky = mix(uSkyLow, uSkyHigh, clamp(R.y*2.4, 0.0, 1.0));
         // the reflection is capped and dimmed: at grazing angles an uncapped sky mix
@@ -1393,8 +1408,17 @@ function buildWater(){
         // the sky may brighten the surface but must not wash the hue out of it: the
         // mix is capped and the base hue is pulled back in afterwards, because a
         // neutral grey river is what made this read as wet asphalt
-        vec3 col = mix(base, sky*0.34, 0.06 + 0.20*fres);
-        col = mix(col, base, 0.40);
+        // with the double gamma gone the surface needs its reflection back, or it reads as wet
+        // asphalt: the sky term is the only thing that tells the eye this is water and not tar.
+        // the real surroundings where they were captured, the gradient as the fallback
+        vec3 env = vec3(0.0);
+        if(uEnvOn > 0.5) env = textureCube(uEnv, R).rgb;
+        vec3 refl = mix(sky*0.85, env, uEnvOn);
+        vec3 col = mix(base, refl, 0.06 + 0.90*fres);
+        // the 0.40 pull-back to the base colour was a guard against a grey road, written when the
+        // shader was double-gamma-encoding. With that fixed it only drags the reflection back down,
+        // which is why the surface still read as tar. 0.12 keeps it as a hue anchor, not a dimmer.
+        col = mix(col, base, 0.12);
         // sun glint: a broken bright path where the sun reflects off the ripples
         vec3 H = normalize(uSunDir + V);
         // at 13 m on a phone the channel is about 400 px: a pow(160) lobe is a couple of
@@ -1402,7 +1426,7 @@ function buildWater(){
         // of light on the water rather than a sparkle.
         float spec = pow(max(dot(N,H),0.0), 42.0);
         float specMask = smoothstep(0.18,0.80, vnoise(vec2(vW.x*0.55, vW.z*0.42)+uTime*0.22));
-        col += vec3(1.0,0.95,0.82)*spec*specMask*1.15;
+        col += vec3(1.0,0.95,0.82)*spec*specMask*0.55;   // broken glints, not pale scratches
         // large slow swell: metres across and seconds long, so the surface moves at a
         // distance instead of shimmering below the pixel grid
         float sw = sin(vW.x*0.34 + vW.z*0.27 + uTime*0.85)*0.5
@@ -1416,17 +1440,25 @@ function buildWater(){
         // read as water over ground rather than a flat surface
         // the bank is where the water has to stop being a road: near the edge the surface
         // has to be thin enough to show sand and stones under it, and to go translucent
-        col = mix(col, uBed, pow(1.0-depthT, 1.8)*0.70);
+        // the shallow end used to take 70% of the bed colour, which in a wide channel turned
+        // the whole surface sand-pale. 0.28 keeps the shallow hint without owning the colour.
+        col = mix(col, uBed, pow(1.0-depthT, 1.8)*0.28);
         // small broken surface highlights, not a smooth sheen
         float sp1 = vnoise(vec2(vW.x*7.0+uTime*0.9, vW.z*9.0-uTime*0.7));
         float sp2 = vnoise(vec2(vW.x*17.0-uTime*1.3, vW.z*13.0+uTime*1.1));
-        col += vec3(0.16,0.18,0.15)*smoothstep(0.80,0.97,sp1)*0.55;
-        col += vec3(0.22,0.23,0.20)*smoothstep(0.88,0.99,sp2)*0.35;
+        col += vec3(0.16,0.18,0.15)*smoothstep(0.80,0.97,sp1)*0.22;
+        col += vec3(0.22,0.23,0.20)*smoothstep(0.88,0.99,sp2)*0.14;
         // gentle value drift along the river
         col *= 0.94 + 0.10*sin(vW.x*0.07+vW.z*0.05);
         float glint = smoothstep(0.90,1.0, sh)*smoothstep(0.2,0.6, sin(vW.x*3.3+vW.z*2.7+uTime*0.7)*0.5+0.5);
-        col += vec3(glint*0.07);
-        col = pow(clamp(col,0.0,1.0), vec3(0.4545));    // to display space
+        col += vec3(glint*0.04);
+        // (a distance darkening was tried here and removed: water seen at a grazing angle goes
+        // BRIGHTER, because it becomes a mirror of the sky. Darkening it made the river read as
+        // wet tarmac, which is the exact failure the comments below were written about.)
+        // NO second gamma: the uniforms are hex colours (already sRGB-ish) and this material
+        // writes gl_FragColor directly, so the old pow(0.4545) encoded them twice and washed the
+        // surface out to the sky's brightness. That was the ice look.
+        col = clamp(col, 0.0, 1.0);
         // shore: the water darkens and thins into a ragged edge instead of stopping
         // on a ruler-straight line, so the bank line is broken by noise, not drawn
         float wobT = sin(vW.x*2.3+vW.z*2.1+uTime*1.3)*0.5+0.5;
@@ -1446,7 +1478,31 @@ function buildWater(){
   const mesh=new THREE.Mesh(g,mat);
   mesh.name='water';
   mesh.renderOrder=2;
-  return {mesh, mat};
+  // ---- one cube capture at boot, from the water's own position ----
+  // Cost: six faces at 160 px, once, before the first playable frame. Nothing per frame except the
+  // textureCube sample above. It is NOT re-captured as the player moves: the far bank and the canopy
+  // do not change over a walk, and re-capturing would cost six scene renders per update.
+  let ENV = null;
+  function captureWaterEnv(){
+    try{
+      if(!g.boundingBox) g.computeBoundingBox();
+      const c = g.boundingBox.getCenter(new THREE.Vector3());
+      c.y = g.boundingBox.max.y + 1.4;
+      ENV = new THREE.CubeCamera(0.5, 420, new THREE.WebGLCubeRenderTarget(160, {generateMipmaps:true, minFilter:THREE.LinearMipmapLinearFilter}));
+      ENV.position.copy(c);
+      scene.add(ENV);
+      const wasVisible = mesh.visible;
+      mesh.visible = false;
+      ENV.update(renderer, scene);
+      mesh.visible = wasVisible;
+      mat.uniforms.uEnv.value = ENV.renderTarget.texture;
+      mat.uniforms.uEnvOn.value = 1.0;
+      window.__waterEnv = {x:+c.x.toFixed(1), y:+c.y.toFixed(1), z:+c.z.toFixed(1), size:160};
+      return true;
+    }catch(e){ window.__waterEnvErr = String(e).slice(0,120); return false; }
+  }
+  window.__captureWaterEnv = captureWaterEnv;
+  return {mesh, mat, captureWaterEnv};
 }
 
 // ---------- sky + lights ----------
@@ -9222,6 +9278,11 @@ function tick(){
   sun.target.position.set(player.x, player.y, player.z);
   sun.target.updateMatrixWorld();
   if(typeof postRender==='function') postRender(); else renderer.render(scene, camera);
+  // one cube capture for the water's reflections, after the first real frame so the world is built
+  if(!window.__waterEnvTried){
+    window.__waterEnvTried = true;
+    try{ if(typeof water!=='undefined' && water.captureWaterEnv) window.__waterEnvOk = water.captureWaterEnv(); }catch(e){ window.__waterEnvErr = String(e).slice(0,120); }
+  }
 
   // ---- frame time, for a real phone: off by default, add #fps to the address or tap
   // CREDITS five times. The same numbers are on window.__perf for a driver to read.
