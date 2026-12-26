@@ -2395,16 +2395,18 @@ const TERRAIN_MAT = new THREE.MeshStandardMaterial({vertexColors:true, flatShadi
 // 1.55 m of the lens shrinks into it and stops occluding. That keeps the camera where it belongs -
 // pushing the camera back to dodge a trunk shrank the character and opened the wood into a park.
 function barkNearFade(sh){
-  sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `
-    vec4 mvPosition = vec4( transformed, 1.0 );
-    #ifdef USE_INSTANCING
-      mvPosition = instanceMatrix * mvPosition;
-    #endif
-    mvPosition = modelViewMatrix * mvPosition;
-    float _nd = length( mvPosition.xyz );
-    mvPosition.xyz *= smoothstep( 0.45, 1.55, _nd );
-    gl_Position = projectionMatrix * mvPosition;
-  `);
+  // FRAGMENT CUT, not a vertex collapse. Scaling the view-space position dragged single vertices
+  // toward the eye and smeared whole trunk triangles across the frame as big flat tan polygons -
+  // the pale sheets that looked like cardboard in the sky. Cutting the fragment instead leaves
+  // every triangle where it is and simply stops drawing the bark that is right on the lens.
+  sh.vertexShader = 'varying vec3 vBarkW;\n' + sh.vertexShader.replace(
+    '#include <project_vertex>',
+    `#include <project_vertex>
+     vBarkW = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+  sh.fragmentShader = 'varying vec3 vBarkW;\n' + sh.fragmentShader.replace(
+    '#include <clipping_planes_fragment>',
+    `#include <clipping_planes_fragment>
+     if(distance(vBarkW, cameraPosition) < 1.15) discard;`);
 }
 const PROP_MAT = new THREE.MeshStandardMaterial({
   vertexColors:true, flatShading:true,
@@ -3739,7 +3741,10 @@ function makeLeafMaterial(tex, atlas){
          // and anything hanging over the lens from above: a canopy card overhead fills
          // the top of the frame with one dark polygon however far its centre is
          float _horiz = distance(_cardC.xz, cameraPosition.xz);
-         if(_cardC.y > cameraPosition.y + 0.6 && _horiz < 7.5){
+         // 7.5 m stripped the canopy off every near tree - cards above the camera within 7.5 m were
+         // dropped wholesale, which is why near trunks read as bare poles with a few sprigs at the top.
+         // 2.6 m keeps the overhead-polygon fix and gives the trees their crowns back.
+         if(_cardC.y > cameraPosition.y + 0.6 && _horiz < 2.6){
            transformed = vec3(0.0);
          }
        #else
