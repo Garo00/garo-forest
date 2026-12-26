@@ -373,6 +373,66 @@
    "merge": true,
    "shadow": true,
    "textures": {}
+  },
+  {
+   "key": "plant_fern",
+   "path": "assets/plant_fern.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": false,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "plant_nettle",
+   "path": "assets/plant_nettle.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": false,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "plant_weed",
+   "path": "assets/plant_weed.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": false,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "plant_bush",
+   "path": "assets/plant_bush.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": false,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "plant_sapling",
+   "path": "assets/plant_sapling.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": false,
+   "shadow": true,
+   "textures": {}
+  },
+  {
+   "key": "cave_entrance",
+   "path": "assets/cave_entrance.glb",
+   "role": "prop",
+   "scale": 1,
+   "clips": {},
+   "merge": false,
+   "shadow": true,
+   "textures": {}
   }
  ],
  "textures": [

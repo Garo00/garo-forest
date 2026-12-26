@@ -1954,6 +1954,86 @@ function caveInteriorMaterial(glowPos, mouthPos, side){
   });
 }
 
+let CAVE_GROUP = null;   // the cave group, so the facade can be attached once assets exist
+// buildCave runs at module load, BEFORE the asset table is filled, so loadAsset("cave_entrance")
+// throws there and the facade silently never appeared. It is attached from 05b-boot instead.
+function attachCaveFacade(group){
+  if(!group) return false;
+  const dcx=Math.cos(DOOR_ANGLE), dcz=Math.sin(DOOR_ANGLE);
+  // ---- Garo's cave facade (batch 2) ----
+  // cave_entrance.glb: 15 m wide, 9 m tall, 6 m deep, opening 5 m wide facing +Z. Its own dark
+  // backing wall (18 triangles, linear 0.007/0.009/0.011 = #14171B) is a painted "inside" that
+  // reads as a black slab behind a real mouth, so those triangles are cut out and the model is
+  // joined to the interior the game already has. The model's own z runs -4.5..+1.5, so the
+  // facade's back sits at FACADE_D-4.5 from the cave centre; at 13.5 that is 2.9 m inside the
+  // shell surface at the door, which also puts its back corners (11.7 m out) inside the dome so
+  // no slot of daylight shows between the facade and the shell.
+  let facadeOK = false;
+  const FACADE_D = 12.9;
+  try{
+    const fac = loadAsset('cave_entrance', {fresh:true});
+    const DARK = [0.007, 0.009, 0.011];
+    let cut = 0;
+    const keep = [];
+    fac.traverse(o=>{ if(o.isMesh && o.geometry) keep.push(o); });
+    for(const o of keep){
+      const geo = o.geometry, col = geo.attributes.color, posA = geo.attributes.position;
+      if(!col){ continue; }
+      const idx = geo.index ? geo.index.array : null;
+      const nTri = (idx ? idx.length : posA.count)/3;
+      const P = [], C = [];
+      const dark = (i)=>Math.abs(col.getX(i)-DARK[0])<0.004 && Math.abs(col.getY(i)-DARK[1])<0.004 && Math.abs(col.getZ(i)-DARK[2])<0.004;
+      for(let t=0;t<nTri;t++){
+        const a = idx?idx[t*3]:t*3, b = idx?idx[t*3+1]:t*3+1, c = idx?idx[t*3+2]:t*3+2;
+        if(dark(a) && dark(b) && dark(c)){ cut++; continue; }
+        for(const i of [a,b,c]){
+          P.push(posA.getX(i), posA.getY(i), posA.getZ(i));
+          C.push(col.getX(i), col.getY(i), col.getZ(i));
+        }
+      }
+      const g2 = new THREE.BufferGeometry();
+      g2.setAttribute('position', new THREE.Float32BufferAttribute(P,3));
+      g2.setAttribute('color', new THREE.Float32BufferAttribute(C,3));
+      g2.computeVertexNormals();
+      o.geometry = g2;
+    }
+    // The GLB's own material is a lit standard material and its greys came out white plaster
+    // against this world's rock. Same family as the cave stone instead: flat-shaded lambert,
+    // vertex colours kept, and the whole thing pulled down to the grey the boulders use.
+    const facMat = new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true, color:0x8a8a82});
+    fac.traverse(o=>{ if(o.isMesh){ o.material = facMat; o.castShadow = true; o.receiveShadow = true; } });
+    fac.scale.setScalar(0.92);
+    fac.position.set(dcx*FACADE_D, -1.35, dcz*FACADE_D);   // the bottom row is buried, the shelf slopes
+    fac.rotation.y = Math.PI/2 - DOOR_ANGLE;                // the model's +Z faces out of the mouth
+    fac.updateMatrixWorld(true);
+    group.add(fac);
+    facadeOK = true;
+    window.__caveFacade = {cut:cut, d:FACADE_D};
+  }catch(e){
+    try{ console.error('[cave] facade not placed: '+e); }catch(e2){}
+  }
+  if(!facadeOK){
+    // the old plug: only without the facade, which would otherwise sit in front of it as a
+    // black wall 1.7 m inside the mouth
+    const capG = new THREE.CircleGeometry(3.1, 20);
+    const cap = new THREE.Mesh(capG, new THREE.MeshBasicMaterial({color:0x04050a}));
+    cap.position.set(dcx*10.2, 2.10, dcz*10.2);
+    cap.rotation.y = Math.atan2(dcx, dcz);
+    group.add(cap);
+  } else {
+    // collision: the walls either side of the opening, never the opening itself. The player's
+    // collision model is circles, so these are circles along the front face plane.
+    const px2 = -dcz, pz2 = dcx;                 // along the facade's width
+    const faceD = FACADE_D + 1.5;                // its front face
+    for(let u=-7.2; u<=7.21; u+=1.6){
+      if(Math.abs(u) < 2.6) continue;            // the opening: 5 m wide, walk straight in
+      COLLIDERS.push({x: CAVE.x + dcx*faceD + px2*u, z: CAVE.z + dcz*faceD + pz2*u, r: 1.05});
+    }
+  }
+
+  return facadeOK;
+}
+
 function buildCave(){
   const group=new THREE.Group();
   group.name='cave';
@@ -2188,13 +2268,7 @@ function buildCave(){
   const shellMesh = new THREE.Mesh(mergeParts(parts), caveRockMat);
   shellMesh.castShadow = true; shellMesh.receiveShadow = true;
   group.add(shellMesh);
-  {
-    const capG = new THREE.CircleGeometry(3.1, 20);
-    const cap = new THREE.Mesh(capG, new THREE.MeshBasicMaterial({color:0x04050a}));
-    cap.position.set(dcx*10.2, 2.10, dcz*10.2);
-    cap.rotation.y = Math.atan2(dcx, dcz);
-    group.add(cap);
-  }
+  CAVE_GROUP = group;
 
   return group;
 }
@@ -2975,6 +3049,15 @@ function pushPart(parts, geo, px,py,pz, rx,ry,rz, sx,sy,sz, color, jitter){
 
 
 // ---------- props for one chunk ----------
+const TREE_TINT = {};
+function treeTintMat(key, base, mul){
+  if(TREE_TINT[key]) return TREE_TINT[key];
+  const m = base.clone();
+  if(m.color) m.color.multiplyScalar(mul);
+  TREE_TINT[key] = m;
+  return m;
+}
+
 function buildChunkProps(cx, cz, dist, px, pz){
   const parts = [];
   const colliders = [];
@@ -3005,7 +3088,7 @@ function buildChunkProps(cx, cz, dist, px, pz){
   // 520 tries, a lower grove threshold and a softer clearing rule fill the 10-30 m band.
   // VOXEL: a cube tree is a fat silhouette, so the same density reads as a wall of blocks. Fewer,
   // bigger trees read as a Minecraft forest.
-  const treeTries = Math.round((VOXEL ? 300 : 520)*treeD);
+  const treeTries = Math.round((VOXEL ? 240 : 520)*treeD);
   const planted = [];
   for(let i=0;i<treeTries;i++){
     const x = x0 + rnd()*CH, z = z0 + rnd()*CH;
@@ -3014,6 +3097,7 @@ function buildChunkProps(cx, cz, dist, px, pz){
     if(riverInfo(x,z).d < RIVER_HW+3.0) continue;
     if(trailDist(x,z) < 3.2) continue;
     if(Math.hypot(x-CAVE.x,z-CAVE.z) < CAVE.plateauR+6) continue;
+    if(Math.hypot(x-SPAWN.x,z-SPAWN.z) < 7) continue;   // the first frame must not be the inside of a trunk
     const h = groundAt(x,z);
     const sl = Math.max(Math.abs(groundAt(x+2,z)-h), Math.abs(groundAt(x,z+2)-h));
     // SLOPE: trees were cut off above a 1.6 m rise over 2 m (about 39 degrees), which is why every
@@ -3038,10 +3122,25 @@ function buildChunkProps(cx, cz, dist, px, pz){
     const rot = rnd()*Math.PI*2;
     const dcam = Math.hypot(x-px, z-pz);
     if(VOXEL){
-      // the blocky look is the whole world now: a tree past 70 m is a cheaper cube tree, never an
-      // atlas quad and never a card. That is what was leaving mottled brown cards hanging in the sky.
-      addTree(parts, cards, x, h, z, sca, rot, k, dcam > 70 ? 2 : 1, treeRng(x,z,1));
-      colliders.push({x:x, z:z, r:(k==='pine'?0.34:0.44)*sca});
+      // Garo's voxel trees replace the procedural cube trees. Near trees are his 0.5 m-cube
+      // models, and past 38 m his _far variants (154-260 triangles against 944-1746), which is
+      // the thinning his README asks for. Per-instance variety: yaw from the same seeded stream,
+      // and height within +-18% of the species' own height so nothing looks wrong beside the
+      // 1.81 m hunter. Deterministic: same seed, same forest on every boot.
+      // species mix: pine only where the region is conifer, and there as one tree in four.
+      // Making every conifer-region tree a pine put 2,753 pine silhouettes in one frame (716k
+      // triangles on their own) because the conifer region reaches past the spawn.
+      const r0 = rnd();
+      const sp0 = (kind === 'conifer' && r0 < 0.27) ? 'pine' : (r0 < 0.52 ? 'oak' : 'birch');
+      // THINNING: past 30 m a tree is his _far model (154-260 tris against 944-1746) and past
+      // 30 m it is also thinned by half - the silhouette band does not need every tree.
+      if(dcam > 30 && (dcam > 88 || rnd() < 0.45)) continue;
+      const key = 'tree_' + sp0 + (dcam > 30 ? '_far' : '');
+      const baseH = sp0 === 'pine' ? 11.5 : sp0 === 'birch' ? 10.5 : 8.5;
+      const hgt = baseH * (0.82 + rnd()*0.36);
+      (scatter[key] = scatter[key] || []).push({x:x, y:h, z:z, s:hgt, ry:rot,
+        rx:(rnd()-0.5)*0.03, rz:(rnd()-0.5)*0.03});
+      colliders.push({x:x, z:z, r:(sp0==='pine'?0.34:0.44)*(hgt/baseH)});
     } else if(billAll || dcam > IMP_R){
       const sp = big ? pickTreeSpecies(kind, treeRng(x,z,7)) : (rnd()<0.5 ? 'pine_sap' : 'fir_sap');
       const sz = impSize(sp, sca, treeRng(x,z,1));
@@ -3305,16 +3404,15 @@ function buildChunkProps(cx, cz, dist, px, pz){
     put('tree_stump_02', 2, 0.45, 1.0, {tilt:0.05});
     put('pine_roots', 2, 1.2, 2.6, {coll:1.0, collR:0.5, tilt:0.10});
     put('dry_branches_medium_01', 3, 0.8, 1.8, {tilt:0.12});
-    // undergrowth: ferns and nettles as real meshes, bushes and grass clumps as atlas
+    // undergrowth - Garo's voxel plants: 330/356/184/224/162 triangles against the 2,900-6,200
+    // the scanned props cost, same densities. Chunks drop out with distance, which is the thinning.: ferns and nettles as real meshes, bushes and grass clumps as atlas
     // billboards so a whole field of them is one draw call per species
     // DENSITY: the floor was a lawn because the scatter was one or two of each per chunk.
     // Ferns and shrubs are what fill the middle distance at eye level, so they carry the
     // biggest increase; the cost of this is measured, not assumed.
-    put('fern_02', 7, 0.5, 1.1, {tilt:0.06});
-    put('nettle_plant', 3, 0.4, 0.9, {tilt:0.08});
-    put('weed_plant_02', 3, 0.3, 0.8, {tilt:0.10});
-    put('shrub_03', 3, 0.9, 1.8, {tilt:0.06});
-    put('shrub_04', 3, 0.8, 1.6, {tilt:0.06});
+    // plants moved out of the chunk scatter entirely: GroundCover (03d) keeps a dense ring of them
+    // around the player. One fern per 500 m2 of a 96 m chunk was a lawn, and a chunk that built
+    // while the player was far away never got them at all.
     const putBill = (sp, n, s0, s1)=>{
       for(let i=0;i<n;i++){
         const x = x0 + rnd()*CH, z = z0 + rnd()*CH;
@@ -3498,7 +3596,14 @@ const World = {
       if(pr.scatter){
         for(const key in pr.scatter){
           const arr = scatterMesh(key, pr.scatter[key]);
-          if(arr) for(const m of arr) g.add(m);
+          if(arr) for(const m of arr){
+            // far trees are 154-260 triangles of silhouette; they do not earn a shadow pass
+            if(key.indexOf('_far') > 0) m.castShadow = false;
+            // Garo's foliage is a pale mint; on this olive floor it read as lit-up. Pull it into
+            // the world's green without touching his model.
+            if(key.indexOf('tree_') === 0) m.material = treeTintMat(key, m.material, key.indexOf('_far')>0 ? 0.86 : 0.78);
+            g.add(m);
+          }
         }
       }
       if(pr.decals){
@@ -5386,6 +5491,86 @@ function decalMesh(name, list){
   m.frustumCulled = false;
   return m;
 }
+
+// ---------- near-field ground cover (Garo's voxel plants) ----------
+// The chunk scatter placed one fern per ~500 m2 of a 96 m chunk, and only in chunks that happened
+// to build while the player was close, so the floor read as a lawn and walked into a chunk built
+// from a distance and found nothing at all. His plants are 162-356 triangles each and his README
+// asks for InstancedMesh with thinning past 30-40 m, so the floor cover is a dense ring that
+// follows the player and stops at COVER_R. Nothing outside it: at 40 m a 0.5 m plant is sub-pixel.
+const COVER_R = 30;
+const COVER_CELL = 2.6;
+// scatterMesh normalises every asset to ONE METRE OF HEIGHT, so s is metres of height - and a wide,
+// low plant normalised by height comes out metres wide. The first pass used 0.55-1.15 m of height
+// on a fern whose own model is 1.32 m across by 0.48 m tall: 2.3 m wide broccoli standing over the
+// hunter. s is set from each model's own width:height so a fern ends up about a metre across.
+//   fern 1.32/0.48 = 2.75 wide-per-tall, nettle 0.80/1.00 = 0.80, weed 0.80/0.40 = 2.00,
+//   bush 2.25/1.25 = 1.80, sapling 1.25/2.50 = 0.50
+const COVER_SPECIES = [
+  {key:'plant_fern',    p:0.50, s0:0.33, s1:0.55},   // 0.9-1.5 m across
+  {key:'plant_nettle',  p:0.26, s0:0.50, s1:0.90},   // 0.4-0.7 m across, 0.5-0.9 m tall
+  {key:'plant_weed',    p:0.34, s0:0.24, s1:0.42},   // 0.5-0.85 m across
+  {key:'plant_bush',    p:0.10, s0:0.65, s1:1.20},   // 1.2-2.2 m across
+  {key:'plant_sapling', p:0.05, s0:1.10, s1:2.00}    // 1.1-2.0 m tall
+];
+const COVER_MAT = {};
+function coverMat(key, base){
+  if(COVER_MAT[key]) return COVER_MAT[key];
+  const m = base.clone();
+  // his plants are a mint green; on the olive floor they read as lit-up. Pull them down a touch so
+  // they sit in the ground colour instead of floating on it.
+  if(m.color) m.color.multiplyScalar(0.88);
+  COVER_MAT[key] = m;
+  return m;
+}
+function coverHash(ix, iz, k){
+  let h = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(k, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+const GroundCover = { group:null, cx:1e9, cz:1e9, n:0, built:0 };
+GroundCover.update = function(px, pz, force){
+  const R = (typeof window!=='undefined' && window.__coverR) ? window.__coverR : COVER_R;
+  if(!this.group){ this.group = new THREE.Group(); this.group.name = 'groundcover'; scene.add(this.group); }
+  if(!force && Math.hypot(px-this.cx, pz-this.cz) < 4.5) return false;
+  this.cx = px; this.cz = pz;
+  for(const c of this.group.children.slice()){
+    this.group.remove(c);
+    try{ c.dispose(); }catch(e){}
+  }
+  let n = 0;
+  for(let k=0;k<COVER_SPECIES.length;k++){
+    const sp = COVER_SPECIES[k], list = [];
+    const i0 = Math.floor((px-R)/COVER_CELL), i1 = Math.ceil((px+R)/COVER_CELL);
+    const j0 = Math.floor((pz-R)/COVER_CELL), j1 = Math.ceil((pz+R)/COVER_CELL);
+    for(let ix=i0; ix<=i1; ix++) for(let iz=j0; iz<=j1; iz++){
+      if(coverHash(ix,iz,k) > sp.p) continue;
+      const x = (ix + coverHash(ix,iz,k+101))*COVER_CELL;
+      const z = (iz + coverHash(ix,iz,k+211))*COVER_CELL;
+      const dx = x-px, dz = z-pz;
+      if(dx*dx + dz*dz > R*R) continue;
+      const h = terrainHeight(x,z);
+      if(!isFinite(h) || h < SEA_Y+0.8) continue;
+      if(riverInfo(x,z).d < RIVER_HW+0.9) continue;
+      if(trailDist(x,z) < 1.8) continue;
+      const s = sp.s0 + coverHash(ix,iz,k+307)*(sp.s1-sp.s0);
+      list.push({x:x, y:h, z:z, s:s, ry:coverHash(ix,iz,k+401)*6.283,
+        rx:(coverHash(ix,iz,k+503)-0.5)*0.07, rz:(coverHash(ix,iz,k+601)-0.5)*0.07});
+    }
+    if(!list.length) continue;
+    const arr = scatterMesh(sp.key, list);
+    if(!arr) continue;
+    for(const m of arr){
+      m.castShadow = false; m.receiveShadow = true;   // a 0.5 m shadow is not readable and the pass is not free
+      m.material = coverMat(sp.key, m.material);
+      m.name = 'cover_'+sp.key;
+      this.group.add(m);
+      n += m.count;
+    }
+  }
+  this.n = n; this.built++;
+  return true;
+};
 
 
 // ── grass field ────────────────────────────────────────────────────────────
@@ -9932,6 +10117,12 @@ function campRefresh(){
   const rd = document.getElementById('campRifleDesc');
   const buy = document.getElementById('campRifleBuy');
   if(rn) rn.textContent = t.name;
+  // one icon per rifle tier, from Garo's UI art
+  const ic = document.getElementById('campRifleIcon');
+  if(ic){
+    const want = 'assets/ui/' + (CAMP.tier > 0 ? 'icon_rifle_mk2.png' : 'icon_rifle.png');
+    if(ic.getAttribute('src') !== want) ic.setAttribute('src', want);
+  }
   if(rd) rd.textContent = t.desc;
   if(buy){
     if(!nxt){
@@ -10117,6 +10308,7 @@ World.update(player.x, player.z, true);   // queue the near ring, now that every
 setupInput(canvas);
 buildCharacter();
 setupWeapons();
+if(typeof attachCaveFacade==="function") attachCaveFacade(typeof CAVE_GROUP!=="undefined" ? CAVE_GROUP : null);
   if(typeof setupAnimals==='function') setupAnimals();
   if(typeof setupBeasts==='function') setupBeasts();
   if(typeof setupBlobShadows==='function') setupBlobShadows();
@@ -10191,6 +10383,7 @@ function tick(){
   if(typeof huntUpdate==='function') huntUpdate(dt);
   if(typeof survivalUpdate==='function') survivalUpdate(dt);
   World.update(player.x, player.z);
+  if(typeof GroundCover!=='undefined') GroundCover.update(player.x, player.z);
   // anything added after a chunk was built escaped the first sweep: re-run over the scene
   // every two seconds. Already-fixed geometry is skipped, so this is a walk, not a rebuild.
   if((World.chunks.size !== _vcChunks || (++_vcTick % 300) === 0) && typeof ensureVertexColour === 'function'){

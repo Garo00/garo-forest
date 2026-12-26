@@ -5,7 +5,19 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0d1410">
 <meta name="mobile-web-app-capable" content="yes">
-<title>Forest</title>
+<title>Garo Forest</title>
+<meta name="description" content="Garo Forest - a blocky open-world hunt.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Garo Forest">
+<meta property="og:title" content="Garo Forest">
+<meta property="og:description" content="Garo Forest - a blocky open-world hunt.">
+<meta property="og:image" content="https://garo00.github.io/garo-forest/assets/ui/thumbnail_1280x720.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="720">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Garo Forest">
+<meta name="twitter:description" content="Garo Forest - a blocky open-world hunt.">
+<meta name="twitter:image" content="https://garo00.github.io/garo-forest/assets/ui/thumbnail_1280x720.jpg">
 <link rel="icon" href="data:,">
 <style>
   html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#0d1410;
@@ -169,6 +181,17 @@
 #result .rverd{font:700 15px/1.2 ui-monospace,monospace;letter-spacing:3px;color:#e8c86a;text-align:center;padding:4px 0}
 #resToCamp{width:100%;margin-top:2px;font:700 14px/1 ui-monospace,monospace;letter-spacing:2.5px;color:#0e160c;
   background:linear-gradient(180deg,#a8d98a,#7fc35a);border:0;border-radius:6px;padding:13px;touch-action:manipulation}
+/* Garo's UI art (batch 3) */
+.crow.rifle{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.crow.rifle .cmain{flex:1 1 110px;min-width:0}
+.crow.rifle .cn,.crow.rifle .cd{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crow.rifle .cbuy{flex:0 0 100%;margin-top:5px;width:100%}
+.cicon{width:34px;height:17px;object-fit:contain;image-rendering:pixelated;flex:0 0 auto}
+#campMapIcon{position:absolute;left:6px;top:6px;width:34px;height:34px;opacity:.92;pointer-events:none;
+  image-rendering:pixelated;z-index:2}
+#load{background:#0d1410 url(assets/ui/title_1920x1080.png) center/contain no-repeat}
+#load .lt{display:none}
+#load .ls,#load .lpct,#load .lbar,#load .lerr{text-shadow:0 1px 3px rgba(0,0,0,.85)}
 </style>
 </head>
 <body>
@@ -228,11 +251,14 @@
 <div id="camp"><div class="cw">
   <div class="ch"><div class="ct">CAMP</div><div class="cm" id="campMoney">$0</div></div>
   <div class="cb">
-    <div id="campMapWrap"><canvas id="campMap"></canvas></div>
+    <div id="campMapWrap"><canvas id="campMap"></canvas><img id="campMapIcon" src="assets/ui/icon_map.png" alt=""></div>
     <div id="campList">
-      <div class="crow">
-        <div class="cn" id="campRifleName">RIFLE MK I</div>
-        <div class="cd" id="campRifleDesc">6 rounds</div>
+      <div class="crow rifle">
+        <img class="cicon" id="campRifleIcon" src="assets/ui/icon_rifle.png" alt="">
+        <div class="cmain">
+          <div class="cn" id="campRifleName">RIFLE MK I</div>
+          <div class="cd" id="campRifleDesc">6 rounds</div>
+        </div>
         <button class="cbuy" id="campRifleBuy">BUY</button>
       </div>
       <div class="crow">

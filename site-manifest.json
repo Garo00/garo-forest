@@ -1,7 +1,7 @@
 {
  "generated_for": "https://garo00.github.io/garo-forest/",
- "file_count": 62,
- "total_bytes": 16810615,
+ "file_count": 73,
+ "total_bytes": 17755702,
  "files": [
   {
    "path": "assets/atlas/bush.png",
@@ -54,6 +54,11 @@
    "sha256": "3a8df352579607ca0e2c67824c0969472ff1685934a934655886a7cb6bd6ad35"
   },
   {
+   "path": "assets/cave_entrance.glb",
+   "bytes": 48464,
+   "sha256": "4d5cef120fb435a5fdab8ddf846062b4ec852635477617e8c1e82a5db6627677"
+  },
+  {
    "path": "assets/dead_tree_trunk.glb",
    "bytes": 173412,
    "sha256": "7ed212db553b7536d50efe25fe20bb1f22d1ada3e19b4b83b883008efb37d672"
@@ -100,8 +105,8 @@
   },
   {
    "path": "assets/manifest.json",
-   "bytes": 9104,
-   "sha256": "b36de0f5eba32b9ca817bfe01412b5ab1f8c81a1d19a36cd73e211214ff6c211"
+   "bytes": 10170,
+   "sha256": "ce57d87ed5d3e4292594db1fd6483e317fbe835e2847802c7a90aae2e261491a"
   },
   {
    "path": "assets/nettle_plant.glb",
@@ -112,6 +117,31 @@
    "path": "assets/pine_roots.glb",
    "bytes": 258892,
    "sha256": "e1b436b2ea38de6eee55bfa237555ec87cee94a795faabcfe92b0b64a2163916"
+  },
+  {
+   "path": "assets/plant_bush.glb",
+   "bytes": 19900,
+   "sha256": "02056557e114d3bf5770e825075e53dab476ca8ac28487708bf7e994b683c5e0"
+  },
+  {
+   "path": "assets/plant_fern.glb",
+   "bytes": 28856,
+   "sha256": "47b4a70adb37d75822c8a286b47250d4c2f30d1d966fd16a83c41ede12dfb2cc"
+  },
+  {
+   "path": "assets/plant_nettle.glb",
+   "bytes": 31004,
+   "sha256": "fe018fc0134121403d85a6c2dca7f538fd03f7d9c5657ab4a739a0ff7f7538b9"
+  },
+  {
+   "path": "assets/plant_sapling.glb",
+   "bytes": 14696,
+   "sha256": "ba7110e4e67b22b8da2c48b9e40db193b95bf2a92fa6a0110972ad3da0e7570d"
+  },
+  {
+   "path": "assets/plant_weed.glb",
+   "bytes": 16552,
+   "sha256": "c961e5b6b4513de3cf03d74c0c9ce81579571c4addf19fa2fa555118864b5b28"
   },
   {
    "path": "assets/rifle.glb",
@@ -294,19 +324,44 @@
    "sha256": "bf28ae191d309c1adf4cbe2599f5c3b949edf441c8fb224fef352336ef234098"
   },
   {
+   "path": "assets/ui/icon_map.png",
+   "bytes": 85839,
+   "sha256": "807bf47d893c8e11e0d9afa384fefaf65e9adc15ecb1bc9744c145bda5beb003"
+  },
+  {
+   "path": "assets/ui/icon_rifle.png",
+   "bytes": 19041,
+   "sha256": "de6b5c951682bd21148dfe885ece20bab6f69102063c81ff8f262ecc9345da11"
+  },
+  {
+   "path": "assets/ui/icon_rifle_mk2.png",
+   "bytes": 24840,
+   "sha256": "59c27b959892333fbbdb77ba2cadf81dce672a3fe84b16c3bea4acd3bf9a07bd"
+  },
+  {
+   "path": "assets/ui/thumbnail_1280x720.jpg",
+   "bytes": 161092,
+   "sha256": "f16f871573b46de6d74b563d3058613e5114d6345f909adc05c78af3c283f6e7"
+  },
+  {
+   "path": "assets/ui/title_1920x1080.png",
+   "bytes": 481345,
+   "sha256": "f5d07d26d377c9e79cdaa28ce76cd09f40043d6430cfc96bd5504c905e8c20da"
+  },
+  {
    "path": "assets/weed_plant_02.glb",
    "bytes": 440480,
    "sha256": "8feb31ed016bed0d4b6401f3aa2dd3894c4bd5a26f5faa33f2055637d6324918"
   },
   {
    "path": "index.html",
-   "bytes": 20810,
-   "sha256": "2ed53165cf6e3ee2158f792823a441e2cd55c898ed7f2a39f2fcc0d215c02512"
+   "bytes": 22541,
+   "sha256": "6868fbaca7c453b1cd4857f70b8dd7a013b61a24678932fce79239085fc159e8"
   },
   {
    "path": "js/game.js",
-   "bytes": 482816,
-   "sha256": "939db893dccd68fa0ed24b153851faa7cda68af07501a6476fad30cccd93b853"
+   "bytes": 493477,
+   "sha256": "776549b590af080a984f4304861153078ba1be2f1c295fc171db16c0931079e6"
   },
   {
    "path": "js/three.min.js",
