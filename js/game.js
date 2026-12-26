@@ -326,8 +326,26 @@ function glbAnimator(root){
   GLB_ANIMATORS.push(api);
   return api;
 }
+// nothing past this needs its skeleton moving: the far animals are a few pixels tall and
+// 23 of the 37 rigs sat outside it at spawn. Their last pose is kept, so a rig that walks
+// back into range picks up where it left off.
+const ANIM_CULL = 62;
+const _animPos = new THREE.Vector3();
 function _glbTickAnimators(dt){
-  for(let i=0;i<GLB_ANIMATORS.length;i++) GLB_ANIMATORS[i].update(dt);
+  const px = (typeof player !== 'undefined') ? player.x : 0;
+  const pz = (typeof player !== 'undefined') ? player.z : 0;
+  let skipped = 0;
+  for(let i=0;i<GLB_ANIMATORS.length;i++){
+    const api = GLB_ANIMATORS[i];
+    const root = api.root;
+    if(root && root.getWorldPosition){
+      root.getWorldPosition(_animPos);
+      const dx = _animPos.x - px, dz = _animPos.z - pz;
+      if(dx*dx + dz*dz > ANIM_CULL*ANIM_CULL){ skipped++; continue; }
+    }
+    api.update(dt);
+  }
+  window.__animSkipped = skipped;
 }
 
 
@@ -3079,8 +3097,10 @@ const World = {
         if(reeds.length) g.add(new THREE.Mesh(mergeParts(reeds), REED_MAT));
       }
     }
+    let impKeys = [];
     if(dist < PROP_R){
       const pr = buildChunkProps(cx,cz,dist,this.lastPx,this.lastPz);
+      impKeys = pr.imps ? Object.keys(pr.imps) : [];
       if(pr.mesh){ g.add(pr.mesh); g.userData.parts = pr.parts; }
       if(pr.barkMesh){ g.add(pr.barkMesh); }
       if(pr.cards){
@@ -3095,10 +3115,8 @@ const World = {
         g.userData.cards = (pr.cards.broad.length||0) + (pr.cards.pine.length||0);
       }
       if(pr.imps){
-        for(const key in pr.imps){
-          const mi = buildImposterMesh(pr.imps[key], key);
-          if(mi) g.add(mi);
-        }
+        // one batch per species for the whole island, filled from this chunk's block
+        for(const key in pr.imps) impBatchSet(this.key(cx,cz), pr.imps[key], key);
       }
       if(pr.scatter){
         for(const key in pr.scatter){
@@ -3130,12 +3148,15 @@ const World = {
     }
     g.userData.lod = lod;
     g.userData.cx = cx; g.userData.cz = cz;
+    g.userData.impKeys = impKeys;
     return g;
   },
 
   dropChunk(key){
     const g = this.chunks.get(key);
     if(!g) return;
+    // its imposter blocks belong to the global batches, not to this group
+    if(g.userData.impKeys) for(const k of g.userData.impKeys) impBatchFree(key, k);
     const cols = g.userData.colliders || [];
     for(const c of cols){ const i=COLLIDERS.indexOf(c); if(i>=0) COLLIDERS.splice(i,1); }
     g.traverse(o=>{ if(o.isMesh){
@@ -4284,10 +4305,135 @@ function buildImposterMesh(list, key){
   // a leaf card that receives its own shadow is black: at a raking sun the canopy
   // shadows itself through the alpha cutout and the whole tree goes to silhouette
   m.receiveShadow = false;
-  m.frustumCulled = false;          // the chunk is culled, the instances are not
+  // cull the batch by the bounds of its own instances: frustumCulled was off, so every
+  // chunk's imposters drew even with the whole batch behind the camera. The geometry's
+  // own bounds are meaningless for an instanced mesh, so compute them from the matrices.
+  try{ if(m.computeBoundingSphere) m.computeBoundingSphere(); m.frustumCulled = true; }
+  catch(e){ m.frustumCulled = false; }
   m.name = 'imp_'+key;
   return m;
 }
+
+
+// ---------- one imposter batch per species for the whole island ----------
+// Each chunk used to build its own InstancedMesh per species, so five species over 35
+// live chunks were 175 draw calls for geometry that never changes. The instances are
+// static, so they all belong in one buffer per species. Chunks keep their own placements
+// and hand them to a fixed slot, which is why a chunk streaming in does not rebuild the
+// island: it fills its own block and nothing else moves.
+const IMP_GROUP = new THREE.Group();
+IMP_GROUP.name = 'imposters';
+const IMP_BATCH = {};       // species key -> batch
+const _bZero = new THREE.Matrix4().makeScale(0,0,0);
+
+function impBatchMake(key, cap){
+  const geo = G_IMP.clone();
+  geo.setAttribute('aYaw', new THREE.InstancedBufferAttribute(new Float32Array(cap), 1));
+  const m = new THREE.InstancedMesh(geo, impMaterial(key), cap);
+  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap*3), 3);
+  m.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  m.customDepthMaterial = impDepthMaterial(key);
+  m.castShadow = true;
+  m.receiveShadow = false;
+  m.frustumCulled = false;          // one batch covers the island: it is never off screen
+  m.name = 'imp_'+key;
+  // every slot starts collapsed, so an empty block draws nothing
+  for(let i=0;i<cap;i++) m.instanceMatrix.setXYZW ? m.setMatrixAt(i, _bZero) : m.setMatrixAt(i, _bZero);
+  return m;
+}
+function impBatch(key, cap){
+  if(IMP_BATCH[key]) return IMP_BATCH[key];
+  const b = { key:key, cap:cap||512, mesh:impBatchMake(key, cap||512), blocks:new Map(), high:0 };
+  IMP_BATCH[key] = b;
+  IMP_GROUP.add(b.mesh);
+  if(!IMP_GROUP.parent && typeof scene !== 'undefined' && scene) scene.add(IMP_GROUP);
+  return b;
+}
+function impBatchGrow(b, need){
+  let cap = b.cap;
+  while(cap < need) cap *= 2;
+  const old = b.mesh;
+  const m = impBatchMake(b.key, cap);
+  const oi = old.instanceMatrix.array, ni = m.instanceMatrix.array;
+  ni.set(oi.subarray(0, Math.min(oi.length, ni.length)));
+  if(old.instanceColor && m.instanceColor){
+    const oc = old.instanceColor.array, nc = m.instanceColor.array;
+    nc.set(oc.subarray(0, Math.min(oc.length, nc.length)));
+  }
+  const oy = old.geometry.getAttribute('aYaw').array, ny = m.geometry.getAttribute('aYaw').array;
+  ny.set(oy.subarray(0, Math.min(oy.length, ny.length)));
+  IMP_GROUP.remove(old);
+  old.geometry.dispose();
+  old.dispose();
+  b.mesh = m; b.cap = cap;
+  IMP_GROUP.add(m);
+}
+
+// fill the block a chunk owns for this species; returns the slot it used
+function impBatchSet(chunkKey, list, key){
+  if(!list || !list.length || !ATLAS[key]) return;
+  const b = impBatch(key, Math.max(512, list.length));
+  let blk = b.blocks.get(chunkKey);
+  if(blk && blk.count < list.length){ b.blocks.delete(chunkKey); blk = null; }
+  if(!blk){
+    if(b.high + list.length > b.cap) impBatchGrow(b, b.high + list.length);
+    blk = { start:b.high, count:list.length };
+    b.blocks.set(chunkKey, blk);
+    b.high += list.length;
+    b.mesh.count = b.high;
+  }
+  const m = b.mesh, yawA = m.geometry.getAttribute('aYaw');
+  const col = new THREE.Color();
+  for(let i=0;i<blk.count;i++){
+    const q = list[i] || null;
+    if(!q){ m.setMatrixAt(blk.start+i, _bZero); yawA.setX(blk.start+i, 0); continue; }
+    _m4.compose(_tr.set(q.x, q.y, q.z), _q.setFromEuler(_eu.set(0, q.yaw, 0)), _sc.set(q.w, q.h, q.w));
+    m.setMatrixAt(blk.start+i, _m4);
+    yawA.setX(blk.start+i, q.yaw);
+    col.set(q.tint); m.setColorAt(blk.start+i, col);
+  }
+  m.instanceMatrix.needsUpdate = true;
+  if(m.instanceColor) m.instanceColor.needsUpdate = true;
+  yawA.needsUpdate = true;
+}
+function impBatchFree(chunkKey, key){
+  const b = IMP_BATCH[key];
+  if(!b) return;
+  const blk = b.blocks.get(chunkKey);
+  if(!blk) return;
+  b.blocks.delete(chunkKey);
+  impBatchCompact(b);
+}
+// close the hole a freed block leaves. Without this, blocks are only ever appended: every
+// chunk crossed pushed the high-water mark up, and after one teleport across the island the
+// fir batch had grown from 1024 slots to 4096 with 2605 of them alive at spawn.
+function impBatchCompact(b){
+  const m = b.mesh, im = m.instanceMatrix.array;
+  const ic = m.instanceColor ? m.instanceColor.array : null;
+  const ya = m.geometry.getAttribute('aYaw').array;
+  let off = 0;
+  for(const [, blk] of b.blocks){
+    if(blk.start !== off){
+      im.copyWithin(off*16, blk.start*16, (blk.start+blk.count)*16);
+      if(ic) ic.copyWithin(off*3, blk.start*3, (blk.start+blk.count)*3);
+      ya.copyWithin(off, blk.start, blk.start+blk.count);
+      blk.start = off;
+    }
+    off += blk.count;
+  }
+  for(let i=off;i<b.high;i++) m.setMatrixAt(i, _bZero);
+  b.high = off;
+  m.count = off;
+  m.instanceMatrix.needsUpdate = true;
+  if(m.instanceColor) m.instanceColor.needsUpdate = true;
+  m.geometry.getAttribute('aYaw').needsUpdate = true;
+}
+window.__impBatchStats = function(){
+  const out = {};
+  for(const k in IMP_BATCH) out[k] = { cap:IMP_BATCH[k].cap, high:IMP_BATCH[k].high, blocks:IMP_BATCH[k].blocks.size };
+  return out;
+};
 
 // ---------- scattered furniture: real rocks, dead wood, floor decals ----------
 // One instanced draw call per asset type per chunk, so a hundred boulders cost the
@@ -4332,7 +4478,8 @@ function scatterMesh(key, list){
     }
     inst.instanceMatrix.needsUpdate = true;
     inst.castShadow = true; inst.receiveShadow = true;
-    inst.frustumCulled = false;
+    try{ if(inst.computeBoundingSphere) inst.computeBoundingSphere(); inst.frustumCulled = true; }
+    catch(e){ inst.frustumCulled = false; }
     inst.name = 'scatter_'+key;
     out.push(inst);
   }
