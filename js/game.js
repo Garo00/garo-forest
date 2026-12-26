@@ -9885,8 +9885,8 @@ const CAMP = {
   KEY: 'garoForestCamp.v1',
   money: 0, tier: 0, open: false, hintT: 0,
   tiers: [
-    { name:'RIFLE MK I',  mag:6, reload:1.80, price:0,   desc:'6 rounds \u00b7 1.80 s reload' },
-    { name:'RIFLE MK II', mag:8, reload:1.15, price:400, desc:'8 rounds \u00b7 1.15 s reload \u00b7 same knockdown' }
+    { name:'RIFLE MK I',  mag:6, reload:1.80, price:0,   desc:'6 rounds \u00b7 1.8 s reload' },
+    { name:'RIFLE MK II', mag:8, reload:1.15, price:400, desc:'8 rounds \u00b7 1.15 s reload' }
   ],
   // what the island pays for a clean kill. A hare is worth the walk, a bear is worth the risk.
   price: { rabbit:12, bird:6, boar:55, elk:80, bear:180 },
