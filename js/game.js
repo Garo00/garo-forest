@@ -1362,8 +1362,8 @@ function buildWater(){
     uniforms:{ uTime:{value:0},
       // a forest river is dark green-brown, not turquoise: the brightness in the
       // surface comes from the sky reflection, not from the base colour
-      uDeep:{value:new THREE.Color(0x123f52)},
-      uShallow:{value:new THREE.Color(0x2b7385)},
+      uDeep:{value:new THREE.Color(0x1b5f74)},
+      uShallow:{value:new THREE.Color(0x46a3b2)},
       uBed:{value:new THREE.Color(0x5a4a30)},
       uSunDir:{value:new THREE.Vector3(0.4,0.7,0.5).normalize()},
       // the mirror has to be as bright as the sky it reflects: these were mid-grey, so a surface
@@ -1434,14 +1434,14 @@ function buildWater(){
         // the real surroundings where they were captured, the gradient as the fallback
         vec3 env = vec3(0.0);
         if(uEnvOn > 0.5) env = textureCube(uEnv, R).rgb;
-        vec3 refl = mix(sky*0.85, env, uEnvOn);
+        vec3 refl = mix(sky*0.85, env, uEnvOn*0.62);
         // the reflection is tinted toward the water's own colour: an untinted grey sky in the
         // mirror is what made a blocky surface read as slate paving
         refl *= vec3(0.70, 0.88, 0.92);
         // the water needs a colour of its own: at eye level the sky mix owned the whole surface
         // and it read as fog, at grazing angle it read as a shadow. The sky is a highlight now, not
         // the colour.
-        vec3 col = mix(base, refl, 0.04 + 0.30*fres);
+        vec3 col = mix(base, refl, 0.15 + 0.42*fres);
         // the 0.40 pull-back to the base colour was a guard against a grey road, written when the
         // shader was double-gamma-encoding. With that fixed it only drags the reflection back down,
         // which is why the surface still read as tar. 0.12 keeps it as a hue anchor, not a dimmer.
@@ -1451,9 +1451,9 @@ function buildWater(){
         // at 13 m on a phone the channel is about 400 px: a pow(160) lobe is a couple of
         // pixels wide and does not exist. Wide lobe, big mask, so the sun path is a band
         // of light on the water rather than a sparkle.
-        float spec = pow(max(dot(N,H),0.0), 42.0);
+        float spec = pow(max(dot(N,H),0.0), 26.0);
         float specMask = smoothstep(0.18,0.80, vnoise(vec2(vW.x*0.55, vW.z*0.42)+uTime*0.22));
-        col += vec3(1.0,0.95,0.82)*spec*specMask*0.55;   // broken glints, not pale scratches
+        col += vec3(1.0,0.95,0.82)*spec*specMask*0.90;   // broken glints, not pale scratches
         // large slow swell: metres across and seconds long, so the surface moves at a
         // distance instead of shimmering below the pixel grid
         float sw = sin(vW.x*0.34 + vW.z*0.27 + uTime*0.85)*0.5
@@ -1462,7 +1462,7 @@ function buildWater(){
         // tree shade on the water: dark green-black bands where the bank canopy hangs
         // over the surface, open water between them
         float band = smoothstep(0.30,0.90, vnoise(vec2(vW.x*0.045+3.0, vW.z*0.045+7.0)));
-        col = mix(col, col*vec3(0.34,0.42,0.38), band*0.75);
+        col = mix(col, col*vec3(0.40,0.50,0.46), band*0.55);
         // BLOCKY WATER: the surface is drawn as one-metre cells, each a flat shade, with a darker
         // seam between them. A mirror-smooth river is the one surface that still said "3D game"
         // next to a blocky bank; Minecraft's water is blocks at a level.
@@ -1478,7 +1478,8 @@ function buildWater(){
         // has to be thin enough to show sand and stones under it, and to go translucent
         // the shallow end used to take 70% of the bed colour, which in a wide channel turned
         // the whole surface sand-pale. 0.28 keeps the shallow hint without owning the colour.
-        col = mix(col, uBed, pow(1.0-depthT, 2.6)*0.16);
+        col = mix(col, uBed*1.25, pow(1.0-depthT, 2.2)*0.34);
+        col = mix(col, vec3(0.46,0.55,0.50), smoothstep(0.34,0.02,depthT)*0.30);
         // the waterline has to break in value against the bank, or the surface and the shore are one
         // pale mass. vE runs 0 in the channel, 1 at the bank.
         col *= mix(1.0, 0.68, smoothstep(0.72, 1.0, vE));
@@ -2776,8 +2777,12 @@ function terrainColorAt(x, z, h, slope, out){
   // mottling: dry patches and damp hollows, so the floor is never one flat green
   const m1 = fbm(x*0.0125+7.3, z*0.0125+3.1, 3);
   const m2 = fbm(x*0.055+41.7, z*0.055+17.9, 2);
-  out.lerp(C_DRY,  clamp01((m1-0.42)/0.30)*0.20);
-  out.lerp(C_DAMP, clamp01((m2-0.48)/0.32)*0.30);
+  out.lerp(C_DRY,  clamp01((m1-0.42)/0.30)*0.34);
+  out.lerp(C_DAMP, clamp01((m2-0.48)/0.32)*0.40);
+  // broad earth: patches of bare dirt through the meadow, at a scale the eye can read across
+  // a whole frame rather than per block
+  const m3 = fbm(x*0.026+3.3, z*0.026+61.7, 2);
+  out.lerp(C_DIRT, clamp01((m3-0.56)/0.26)*0.42);
 
   // trail to the cave, with a mottled edge so it does not read as a painted stripe
   const td = trailDist(x,z);
@@ -2892,9 +2897,12 @@ function buildChunkTerrainMesh(cx, cz, segs){
 const VOX_CELL0 = 3.0;                               // near block width; the far LODs use their own
 function voxGround(x, z){ return Math.floor(terrainHeight(x, z)/VOX_H)*VOX_H; }
 
-const VOX_MAT = new THREE.MeshStandardMaterial({vertexColors:true, flatShading:true,
-  roughness:1.0, metalness:0.0});
-VOX_MAT.envMapIntensity = 0.35;
+// LAMBERT, NOT STANDARD. A PBR standard material at roughness 1 under a hemisphere light, an
+// ambient fill AND an environment map averages every surface toward the same value: that is the
+// even, shadowless look the world had. Lambert takes the directional sun at full strength and
+// falls off hard, so faces facing away go dark and the light has a direction. It is also cheaper
+// on a phone, which is the target.
+const VOX_MAT = new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true});
 
 function buildChunkVoxelMesh(cx, cz, segs){
   const x0 = cx*CH+CH_OFF, z0 = cz*CH+CH_OFF;
@@ -2929,6 +2937,20 @@ function buildChunkVoxelMesh(cx, cz, segs){
     pos.push(ax,ay,az, bx,by,bz, qx,qy,qz,  ax,ay,az, qx,qy,qz, dx,dy,dz);
     for(let k=0;k<6;k++) col.push(cc[0], cc[1], cc[2]);
   }
+  // the same quad with a colour per corner: this is what carries the ambient occlusion. Two
+  // triangles a-b-q and a-q-d, so the colours run ca, cb, cq, ca, cq, cd.
+  function quadC(ax,ay,az, bx,by,bz, qx,qy,qz, dx,dy,dz, ca,cb,cq,cd){
+    pos.push(ax,ay,az, bx,by,bz, qx,qy,qz,  ax,ay,az, qx,qy,qz, dx,dy,dz);
+    col.push(ca[0],ca[1],ca[2], cb[0],cb[1],cb[2], cq[0],cq[1],cq[2],
+             ca[0],ca[1],ca[2], cq[0],cq[1],cq[2], cd[0],cd[1],cd[2]);
+  }
+  // Minecraft-style corner occlusion: a corner of a block top that has two or three taller
+  // blocks around it sits in a pocket and darkens. This is the depth cue a flat-shaded voxel
+  // world is missing - without it every surface is one even value and the world reads as a
+  // mock-up no matter how the sun is placed.
+  const AOSTEP = 0.17;
+  const aoK = (o)=> 1 - AOSTEP*o;
+  const hi = (i,j,hh)=> hAt(i,j) >= hh + 1 ? 1 : 0;
   for(let j=0;j<N;j++) for(let i=0;i<N;i++){
     const xa = x0+i*cell, za = z0+j*cell, xb = xa+cell, zb = za+cell;
     const h = hAt(i,j);
@@ -2941,9 +2963,12 @@ function buildChunkVoxelMesh(cx, cz, segs){
     // value here, at the one place the voxel surface takes its colour from.
     {
       const l = 0.2126*c.r + 0.7152*c.g + 0.0722*c.b;
-      c.r = Math.min(1, (c.r + (c.r-l)*0.62) * 1.34);
-      c.g = Math.min(1, (c.g + (c.g-l)*0.62) * 1.34);
-      c.b = Math.min(1, (c.b + (c.b-l)*0.62) * 1.34);
+      // 1.34 saturation AND value was bleaching every family toward the same mint: the dirt, the
+      // dry patches and the rock all arrived looking like the grass. Less push, so the families
+      // stay apart.
+      c.r = Math.min(1, (c.r + (c.r-l)*0.62) * 1.14);
+      c.g = Math.min(1, (c.g + (c.g-l)*0.62) * 1.14);
+      c.b = Math.min(1, (c.b + (c.b-l)*0.62) * 1.14);
     }
     // two blocks of the same grass are not the same grass
     const nz = ((i*73856093) ^ (j*19349663)) & 255;
@@ -2953,14 +2978,22 @@ function buildChunkVoxelMesh(cx, cz, segs){
     // block side faces were tinted (0.74, 0.66, 0.56) - a strong warm bias that turned every
     // vertical face tan. Sides are the same material in shade now, with only a little warmth.
     const wall = [cc[0]*0.84, cc[1]*0.83, cc[2]*0.78];
-    // top
-    quad(xa-ox,h,zb-oz,  xb-ox,h,zb-oz,  xb-ox,h,za-oz,  xa-ox,h,za-oz, cc);
-    // walls, only where the neighbour block stands lower
+    // top, with a corner colour each: a=corner(i,j) b=corner(i+1,j) q=corner(i+1,j+1) d=corner(i,j+1)
+    const oA = aoK(hi(i-1,j,h) + hi(i,j-1,h) + hi(i-1,j-1,h));
+    const oB = aoK(hi(i+1,j,h) + hi(i,j-1,h) + hi(i+1,j-1,h));
+    const oC = aoK(hi(i+1,j,h) + hi(i,j+1,h) + hi(i+1,j+1,h));
+    const oD = aoK(hi(i-1,j,h) + hi(i,j+1,h) + hi(i-1,j+1,h));
+    quadC(xa-ox,h,zb-oz,  xb-ox,h,zb-oz,  xb-ox,h,za-oz,  xa-ox,h,za-oz,
+          [cc[0]*oD, cc[1]*oD, cc[2]*oD], [cc[0]*oC, cc[1]*oC, cc[2]*oC],
+          [cc[0]*oB, cc[1]*oB, cc[2]*oB], [cc[0]*oA, cc[1]*oA, cc[2]*oA]);
+    // walls, only where the neighbour block stands lower. A wall darkens toward its base: that
+    // vertical gradient is what makes a bank read as a bank and a valley as a valley.
     const hx0 = hAt(i-1,j), hx1 = hAt(i+1,j), hz0 = hAt(i,j-1), hz1 = hAt(i,j+1);
-    if(hx0 < h-0.01) quad(xa-ox,hx0,za-oz,  xa-ox,hx0,zb-oz,  xa-ox,h,zb-oz,  xa-ox,h,za-oz, wall);
-    if(hx1 < h-0.01) quad(xb-ox,hx1,zb-oz,  xb-ox,hx1,za-oz,  xb-ox,h,za-oz,  xb-ox,h,zb-oz, wall);
-    if(hz0 < h-0.01) quad(xb-ox,hz0,za-oz,  xa-ox,hz0,za-oz,  xa-ox,h,za-oz,  xb-ox,h,za-oz, wall);
-    if(hz1 < h-0.01) quad(xa-ox,hz1,zb-oz,  xb-ox,hz1,zb-oz,  xb-ox,h,zb-oz,  xa-ox,h,zb-oz, wall);
+    const wLo = [wall[0]*0.70, wall[1]*0.70, wall[2]*0.70], wHi = wall;
+    if(hx0 < h-0.01) quadC(xa-ox,hx0,za-oz,  xa-ox,hx0,zb-oz,  xa-ox,h,zb-oz,  xa-ox,h,za-oz, wLo,wLo,wHi,wHi);
+    if(hx1 < h-0.01) quadC(xb-ox,hx1,zb-oz,  xb-ox,hx1,za-oz,  xb-ox,h,za-oz,  xb-ox,h,zb-oz, wLo,wLo,wHi,wHi);
+    if(hz0 < h-0.01) quadC(xb-ox,hz0,za-oz,  xa-ox,hz0,za-oz,  xa-ox,h,za-oz,  xb-ox,h,za-oz, wLo,wLo,wHi,wHi);
+    if(hz1 < h-0.01) quadC(xa-ox,hz1,zb-oz,  xb-ox,hz1,zb-oz,  xb-ox,h,zb-oz,  xa-ox,h,zb-oz, wLo,wLo,wHi,wHi);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -2969,6 +3002,7 @@ function buildChunkVoxelMesh(cx, cz, segs){
   const m = new THREE.Mesh(g, VOX_MAT);
   m.position.set(ox, 0, oz);
   m.receiveShadow = true;
+  m.castShadow = true;          // hills have to shade the valleys, or nothing in the world is lit
   m.frustumCulled = true;
   m.name = 'terrain';
   return m;
@@ -3138,7 +3172,16 @@ function buildChunkProps(cx, cz, dist, px, pz){
       const key = 'tree_' + sp0 + (dcam > 30 ? '_far' : '');
       const baseH = sp0 === 'pine' ? 11.5 : sp0 === 'birch' ? 10.5 : 8.5;
       const hgt = baseH * (0.82 + rnd()*0.36);
+      // TWO OR THREE GREENS PER SPECIES, not one. Each species has its own base hue and every
+      // tree shifts value and hue from the seeded stream, so a stand reads as a forest instead
+      // of one repeated texture. Instance colour multiplies his vertex colours, so the model is
+      // untouched and it costs nothing: same geometry, same draw call.
+      const vv = 0.84 + rnd()*0.30;
+      const sp = sp0 === 'pine' ? [0.80, 0.96, 0.98]      // pine: darker and bluer
+               : sp0 === 'birch' ? [1.10, 1.10, 0.92]     // birch: lighter and yellower
+               : [1.02, 1.00, 0.88];                      // oak: warmer, deeper
       (scatter[key] = scatter[key] || []).push({x:x, y:h, z:z, s:hgt, ry:rot,
+        c:[sp[0]*vv, sp[1]*vv, sp[2]*vv],
         rx:(rnd()-0.5)*0.03, rz:(rnd()-0.5)*0.03});
       colliders.push({x:x, z:z, r:(sp0==='pine'?0.34:0.44)*(hgt/baseH)});
     } else if(billAll || dcam > IMP_R){
@@ -3601,7 +3644,7 @@ const World = {
             if(key.indexOf('_far') > 0) m.castShadow = false;
             // Garo's foliage is a pale mint; on this olive floor it read as lit-up. Pull it into
             // the world's green without touching his model.
-            if(key.indexOf('tree_') === 0) m.material = treeTintMat(key, m.material, key.indexOf('_far')>0 ? 0.86 : 0.78);
+            if(key.indexOf('tree_') === 0) m.material = treeTintMat(key, m.material, key.indexOf('_far')>0 ? 0.66 : 0.80);
             g.add(m);
           }
         }
@@ -5375,6 +5418,23 @@ function syncScatterRock(){
   window.__scatterRockSync = { map: !!_scatterRock.map, nor: !!_scatterRock.normalMap };
 }
 
+// the same reasoning as VOX_MAT: a standard material with an env map flattens the sun out of
+// every prop. Props take a lambert built from whatever the asset arrived with.
+function toLambert(mat){
+  if(!mat || mat.isMeshLambertMaterial) return mat;
+  if(!mat.isMeshStandardMaterial && !mat.isMeshPhongMaterial) return mat;
+  const m = new THREE.MeshLambertMaterial({
+    color: mat.color ? mat.color.clone() : new THREE.Color(0xffffff),
+    map: mat.map || null,
+    vertexColors: !!mat.vertexColors,
+    flatShading: !!mat.flatShading,
+    side: mat.side,
+    transparent: !!mat.transparent,
+    alphaTest: mat.alphaTest || 0
+  });
+  return m;
+}
+
 function scatterMesh(key, list){
   if(!list || !list.length) return null;
   // belt and braces: an instance whose placement is not on the island, or whose height is not a
@@ -5431,7 +5491,7 @@ function scatterMesh(key, list){
         geo:src.geometry.clone(),
         // rock-type props always take the scanned rock material: at least one of these
         // exports carries a pale, near-white albedo and reads as a white slab in a wood
-        mat: nearFadePatch(rockMat || src.material),
+        mat: nearFadePatch(rockMat || toLambert(src.material)),
         mw:fix.multiply(mw0)
       };
     });
@@ -5450,10 +5510,23 @@ function scatterMesh(key, list){
       _m4.elements[12] = b.x; _m4.elements[13] = b.y; _m4.elements[14] = b.z;
       inst.setMatrixAt(i, _m4);
     }
+    // per-instance colour, when the placement carries one (trees: a green per tree)
+    let anyCol = false;
+    for(let i=0;i<list.length;i++){
+      const b = list[i];
+      if(!b.c) continue;
+      if(!inst.instanceColor){ inst.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(list.length*3).fill(1), 3); }
+      inst.setColorAt(i, _c3.setRGB(b.c[0], b.c[1], b.c[2]));
+      anyCol = true;
+    }
+    if(anyCol && inst.instanceColor) inst.instanceColor.needsUpdate = true;
     inst.instanceMatrix.needsUpdate = true;
     inst.castShadow = true; inst.receiveShadow = true;
-    try{ if(inst.computeBoundingSphere) inst.computeBoundingSphere(); inst.frustumCulled = true; }
-    catch(e){ inst.frustumCulled = false; }
+    // NEVER cull a scatter instance mesh by a bounding sphere. An InstancedMesh whose sphere is
+    // the geometry's (not the instances') is culled the moment the camera or the SHADOW camera
+    // looks from a different angle, which is why the trees never cast a shadow onto the ground.
+    try{ if(inst.computeBoundingSphere) inst.computeBoundingSphere(); }catch(e){}
+    inst.frustumCulled = false;
     inst.name = 'scatter_'+key;
     out.push(inst);
   }
@@ -5514,6 +5587,7 @@ const COVER_SPECIES = [
   {key:'plant_sapling', p:0.05, s0:1.10, s1:2.00}    // 1.1-2.0 m tall
 ];
 const COVER_MAT = {};
+const _c3 = new THREE.Color();
 function coverMat(key, base){
   if(COVER_MAT[key]) return COVER_MAT[key];
   const m = base.clone();
@@ -8556,7 +8630,7 @@ renderer.shadowMap.autoUpdate = false;   // refreshed on alternate frames
 let shFrame = 0;
 renderer.toneMapping = THREE.NoToneMapping;
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0xb4d4ee, 0.0052);   // bright blue haze: Minecraft reads blue, not grey
+scene.fog = new THREE.FogExp2(0xb4d4ee, 0.0060);   // bright blue haze: Minecraft reads blue, not grey
 
 const camera = new THREE.PerspectiveCamera(72, 1, 0.08, 4200);
 
@@ -8630,14 +8704,14 @@ window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', ()=>setTimeout(resize,150));
 
 // lights
-const hemi = new THREE.HemisphereLight(0xc2d6e4, 0x4b5450, 0.42);
+const hemi = new THREE.HemisphereLight(0xc2d6e4, 0x4b5450, 0.30);
 scene.add(hemi);
 // a phone screen in daylight turns a crushed shadow into mud, so the floor of the
 // exposure is held up a little: enough to keep a dark stand readable, not enough to
 // flatten the mood
-const amb = new THREE.AmbientLight(0x4c5566, 0.26);   // shadows read cool blue, not black and not green
+const amb = new THREE.AmbientLight(0x4c5566, 0.14);   // shadows read cool blue, not black and not green
 scene.add(amb);
-const sun = new THREE.DirectionalLight(0xffd3a0, 1.85);   // low and warm: the light has to beat the fill or nothing casts
+const sun = new THREE.DirectionalLight(0xffcf96, 2.20);   // low and warm: the light has to beat the fill or nothing casts
 sun.position.copy(SUN_OFFSET);
 sun.castShadow = true;
 // 2048 cost more than everything else in the frame put together: the shadow pass draws the
@@ -8648,11 +8722,11 @@ sun.shadow.mapSize.set(1024,1024);
 // Off, and the loop asks for a refresh on its own cadence.
 renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.needsUpdate = true;
-sun.shadow.camera.left = -22; sun.shadow.camera.right = 22;
-sun.shadow.camera.top = 22; sun.shadow.camera.bottom = -22;
+sun.shadow.camera.left = -40; sun.shadow.camera.right = 40;
+sun.shadow.camera.top = 40; sun.shadow.camera.bottom = -40;
 sun.shadow.camera.near = 1; sun.shadow.camera.far = 300;
 sun.shadow.bias = -0.0005;
-sun.shadow.normalBias = 0.018;
+sun.shadow.normalBias = 0.030;
 sun.shadow.camera.updateProjectionMatrix();
 scene.add(sun);
 scene.add(sun.target);
