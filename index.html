@@ -87,6 +87,11 @@
   @media (orientation:landscape){
     #jumpBtn{right:calc(150px + env(safe-area-inset-right));bottom:calc(40px + env(safe-area-inset-bottom));}
     #hint{bottom:calc(66px + env(safe-area-inset-bottom));font-size:12px;}
+  /* SMALL PHONES: the hint ran under the AIM button. Narrow it and lift it clear of the button
+     row, and let it wrap to two lines instead of stretching across the thumb zone. */
+  @media (max-width:700px){
+    #hint{max-width:44vw;font-size:11px;bottom:calc(96px + env(safe-area-inset-bottom));line-height:1.35;}
+  }
     #fps{top:calc(6px + env(safe-area-inset-top));left:calc(6px + env(safe-area-inset-left));}
   }
 #hpwrap{position:fixed;left:14px;top:10px;width:190px;height:20px;background:rgba(8,14,8,.68);

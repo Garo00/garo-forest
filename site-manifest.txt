@@ -1,4 +1,4 @@
-garo-forest static site - 73 files, 17773900 bytes (17.77 MB)
+garo-forest static site - 73 files, 17774222 bytes (17.77 MB)
 deploy the CONTENTS of this folder to the repo root for garo00.github.io/garo-forest/
 
     bytes  sha256(16)        path
@@ -72,6 +72,6 @@ deploy the CONTENTS of this folder to the repo root for garo00.github.io/garo-fo
    161092  f16f871573b46de6  assets/ui/thumbnail_1280x720.jpg
    481345  f5d07d26d377c9e7  assets/ui/title_1920x1080.png
    440480  8feb31ed016bed0d  assets/weed_plant_02.glb
-    22847  b7c73fd0a58c9b5b  index.html
+    23169  ae794dfbdf81c39b  index.html
    511369  79b4b4cf94d9bc7c  js/game.js
    608081  8a5f7249903b54d3  js/three.min.js
