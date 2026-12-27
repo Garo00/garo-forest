@@ -6404,50 +6404,139 @@ let jumpPressed = false;
 
 function setupInput(dom){
   const el = dom;
+  const wid = ()=> el.clientWidth || window.innerWidth;
 
-  function down(e){
-    if(e.pointerType === 'mouse' && e.button !== 0) return;
-    const w = el.clientWidth || window.innerWidth;
-    const isLeft = e.clientX < w*0.45;
-    if(isLeft && !joy.active){
-      joy.active=true; joy.id=e.pointerId; joy.ox=e.clientX; joy.oy=e.clientY; joy.x=0; joy.y=0;
-      showJoy(true, joy.ox, joy.oy, 0, 0);
-    } else if(!look.active){
-      look.active=true; look.id=e.pointerId; look.lx=e.clientX; look.ly=e.clientY;
+  // ---- TOUCH IS THE PRIMARY PATH, NOT POINTER EVENTS ----
+  // On a real phone this game was dead to the touch: the hunter would not walk, would not
+  // fire, and the camera swung on its own. Pointer events are the wrong base for this:
+  // a mobile browser cancels the first pointer the moment a second finger lands (iOS Safari
+  // in particular), a pointerId can change under a finger that never moved, and pointerleave
+  // fires for a touch that is still down. Any of those leaves joy.active stuck true, and a
+  // stuck walk finger makes every later left-hand touch fall through to the look branch - so
+  // dragging to walk turns the camera and the hunter never moves again.
+  // Touch events carry a stable identifier for the life of the finger, so they cannot get
+  // stuck. Pointer events stay for a mouse on a desktop, and are ignored once a touch has
+  // been seen on this page.
+  const TOUCH = { seen:false, live:new Set() };
+  window.__touchState = TOUCH;
+
+  function startWalk(id, x, y){
+    joy.active = true; joy.id = id; joy.ox = x; joy.oy = y; joy.x = 0; joy.y = 0;
+    showJoy(true, x, y, 0, 0);
+  }
+  function endWalk(){ joy.active = false; joy.id = -1; joy.x = 0; joy.y = 0; showJoy(false); }
+  function startLook(id, x, y){ look.active = true; look.id = id; look.lx = x; look.ly = y; look.acc = 0; }
+  function endLook(){ look.active = false; look.id = -1; }
+
+  function dragWalk(x, y){
+    const R = 62;
+    let dx = x - joy.ox, dy = y - joy.oy;
+    const d = Math.hypot(dx, dy);
+    if(d > R){ dx *= R/d; dy *= R/d; }
+    joy.x = dx/R; joy.y = dy/R;
+    showJoy(true, joy.ox, joy.oy, dx, dy);
+  }
+  function dragLook(x, y){
+    const dx = x - look.lx, dy = y - look.ly;
+    look.lx = x; look.ly = y;
+    // a tap or a jitter must not move the view: this is the "camera swings on its own"
+    look.acc = (look.acc || 0) + Math.abs(dx) + Math.abs(dy);
+    if(look.acc < 3) return;
+    const sens = 0.0042;
+    player.yaw   -= dx*sens;
+    player.pitch -= dy*sens;
+    player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
+  }
+
+  function tStart(e){
+    TOUCH.seen = true;
+    for(const t of e.changedTouches){
+      TOUCH.live.add(t.identifier);
+      if(t.clientX < wid()*0.45){ if(!joy.active) startWalk(t.identifier, t.clientX, t.clientY); }
+      else if(!look.active) startLook(t.identifier, t.clientX, t.clientY);
     }
-    try{ el.setPointerCapture(e.pointerId); }catch(_){}
+    if(e.cancelable) e.preventDefault();
   }
-  function move(e){
-    if(joy.active && e.pointerId===joy.id){
-      const R=62;
-      let dx=e.clientX-joy.ox, dy=e.clientY-joy.oy;
-      const d=Math.hypot(dx,dy);
-      if(d>R){ dx*=R/d; dy*=R/d; }
-      joy.x = dx/R; joy.y = dy/R;
-      showJoy(true, joy.ox, joy.oy, dx, dy);
-    } else if(look.active && e.pointerId===look.id){
-      const sens = 0.0042;
-      player.yaw   -= (e.clientX-look.lx)*sens;
-      player.pitch -= (e.clientY-look.ly)*sens;
-      player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
-      look.lx=e.clientX; look.ly=e.clientY;
+  function tMove(e){
+    for(const t of e.changedTouches){
+      if(joy.active && t.identifier === joy.id) dragWalk(t.clientX, t.clientY);
+      else if(look.active && t.identifier === look.id) dragLook(t.clientX, t.clientY);
     }
+    if(e.cancelable) e.preventDefault();
   }
-  function up(e){
-    if(joy.active && e.pointerId===joy.id){ joy.active=false; joy.x=0; joy.y=0; showJoy(false); }
-    if(look.active && e.pointerId===look.id){ look.active=false; }
+  function tEnd(e){
+    for(const t of e.changedTouches){
+      TOUCH.live.delete(t.identifier);
+      if(joy.active && t.identifier === joy.id) endWalk();
+      if(look.active && t.identifier === look.id) endLook();
+    }
+    if(e.cancelable) e.preventDefault();
   }
-  el.addEventListener('pointerdown', down);
-  el.addEventListener('pointermove', move);
-  el.addEventListener('pointerup', up);
-  el.addEventListener('pointercancel', up);
-  el.addEventListener('pointerleave', up);
+  el.addEventListener('touchstart',  tStart, {passive:false});
+  el.addEventListener('touchmove',   tMove,  {passive:false});
+  el.addEventListener('touchend',    tEnd,   {passive:false});
+  el.addEventListener('touchcancel', tEnd,   {passive:false});
+
+  // ---- pointer path: a mouse on a desktop only ----
+  function pDown(e){
+    if(TOUCH.seen || e.pointerType !== 'mouse' || e.button !== 0) return;
+    if(e.clientX < wid()*0.45){ if(!joy.active) startWalk(e.pointerId, e.clientX, e.clientY); }
+    else if(!look.active) startLook(e.pointerId, e.clientX, e.clientY);
+  }
+  function pMove(e){
+    if(TOUCH.seen || e.pointerType !== 'mouse') return;
+    if(joy.active && e.pointerId === joy.id) dragWalk(e.clientX, e.clientY);
+    else if(look.active && e.pointerId === look.id) dragLook(e.clientX, e.clientY);
+  }
+  function pUp(e){
+    if(TOUCH.seen || e.pointerType !== 'mouse') return;
+    if(joy.active && e.pointerId === joy.id) endWalk();
+    if(look.active && e.pointerId === look.id) endLook();
+  }
+  el.addEventListener('pointerdown', pDown);
+  el.addEventListener('pointermove', pMove);
+  el.addEventListener('pointerup', pUp);
+  el.addEventListener('pointercancel', pUp);
+
+  // self-heal: if a finger is gone from the live set but a control still thinks it owns it,
+  // release that control. One frame of bad state, never a dead game.
+  window.__inputHeal = function(){
+    if(!TOUCH.seen) return;
+    if(joy.active && !TOUCH.live.has(joy.id)) endWalk();
+    if(look.active && !TOUCH.live.has(look.id)) endLook();
+  };
 
   window.addEventListener('keydown', e=>{ keys[e.code]=true; if(e.code==='Space') jumpPressed=true; });
   window.addEventListener('keyup', e=>{ keys[e.code]=false; });
+  // a phone that loses focus (a notification, a call) must not leave a control held
+  window.addEventListener('blur', ()=>{ for(const k in keys) keys[k]=false; TOUCH.live.clear(); if(window.__inputHeal) window.__inputHeal(); });
+  document.addEventListener('visibilitychange', ()=>{ if(document.hidden){ for(const k in keys) keys[k]=false; TOUCH.live.clear(); if(window.__inputHeal) window.__inputHeal(); } });
 
-  const jb=document.getElementById('jumpBtn');
-  jb.addEventListener('pointerdown', e=>{ e.stopPropagation(); jumpPressed=true; });
+  bindPress(document.getElementById('jumpBtn'), ()=>{ jumpPressed = true; });
+}
+
+// one press binding for the on-screen buttons, touch first: a button has to fire even when
+// another finger is already dragging on the canvas
+function bindPress(el, onDown, onUp){
+  if(!el) return;
+  let last = -1e9;
+  function down(e){
+    if(e.cancelable) e.preventDefault();
+    e.stopPropagation();
+    const now = (typeof performance!=='undefined') ? performance.now() : Date.now();
+    if(now - last < 70) return;      // the touchstart and the pointerdown of the same tap
+    last = now;
+    if(onDown) onDown();
+  }
+  el.addEventListener('touchstart', down, {passive:false});
+  el.addEventListener('pointerdown', e=>{ if(!(window.__touchState && window.__touchState.seen)) down(e); });
+  if(onUp){
+    function up(e){ e.stopPropagation(); onUp(); }
+    el.addEventListener('touchend', up);
+    el.addEventListener('touchcancel', up);
+    el.addEventListener('pointerup', e=>{ if(!(window.__touchState && window.__touchState.seen)) up(e); });
+    el.addEventListener('pointercancel', e=>{ if(!(window.__touchState && window.__touchState.seen)) up(e); });
+  }
 }
 
 // joystick visuals
@@ -6492,6 +6581,7 @@ function nearestBlocker(x, z){
 }
 
 function updatePlayer(dt){
+  if(window.__inputHeal) window.__inputHeal();   // a finger that vanished must not hold a control
   // input vector
   let ix=0, iz=0;
   if(keys['KeyW']||keys['ArrowUp']) iz-=1;
@@ -6750,14 +6840,13 @@ function setupWeapons(){
   const aimBtn  = document.getElementById('aimBtn');
   const fireBtn = document.getElementById('fireBtn');
   const relBtn  = document.getElementById('relBtn');
+  // buttons go through the shared touch-first binding (04-player.js): a press has to register
+  // while another finger is already dragging on the canvas, and a mobile browser must not be
+  // able to swallow the tap as a pointer that belongs to the drag
   function press(el, onDown, onUp){
     if(!el) return;
+    if(typeof bindPress === 'function'){ bindPress(el, onDown, onUp); return; }
     el.addEventListener('pointerdown', e=>{ e.preventDefault(); e.stopPropagation(); if(onDown) onDown(); });
-    if(onUp){
-      el.addEventListener('pointerup', e=>{ e.preventDefault(); e.stopPropagation(); onUp(); });
-      el.addEventListener('pointercancel', e=>{ e.stopPropagation(); onUp(); });
-      el.addEventListener('pointerleave', e=>{ e.stopPropagation(); onUp(); });
-    }
   }
   press(aimBtn, ()=>{ WPN.aimHeld = true; }, ()=>{ WPN.aimHeld = false; });
   press(fireBtn, ()=>{ fire(); });

@@ -22,7 +22,11 @@
 <style>
   html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#0d1410;
     -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
+    -webkit-touch-callout:none;overscroll-behavior:none;touch-action:manipulation;
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}
+  /* a phone must not turn a drag into a page scroll, a pull-to-refresh or a pinch: the canvas
+     and the two drag halves own the gesture, and the browser gets nothing */
+  #c{touch-action:none;overscroll-behavior:none;}
   #c{display:block;width:100%;height:100%;touch-action:none;}
   #joy{position:fixed;width:128px;height:128px;border-radius:50%;display:none;
     border:2px solid rgba(255,255,255,.35);background:rgba(255,255,255,.10);pointer-events:none;z-index:5;}

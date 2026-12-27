@@ -1,7 +1,7 @@
 {
  "generated_for": "https://garo00.github.io/garo-forest/",
  "file_count": 73,
- "total_bytes": 17760438,
+ "total_bytes": 17765373,
  "files": [
   {
    "path": "assets/atlas/bush.png",
@@ -355,13 +355,13 @@
   },
   {
    "path": "index.html",
-   "bytes": 22541,
-   "sha256": "6868fbaca7c453b1cd4857f70b8dd7a013b61a24678932fce79239085fc159e8"
+   "bytes": 22847,
+   "sha256": "b7c73fd0a58c9b5b73fafc7212bca1e3fd0538149e675b56063d5b9801fb4742"
   },
   {
    "path": "js/game.js",
-   "bytes": 498213,
-   "sha256": "dc0efd5cdffe53f650670f3d2d988276745cfc55a97087a0b28e87d73bafd7c6"
+   "bytes": 502842,
+   "sha256": "24b6b9bb5dfb63d6ababab8535949c5ef19e3db16de97165e3cc402c412dfed1"
   },
   {
    "path": "js/three.min.js",
