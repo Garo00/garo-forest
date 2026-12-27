@@ -3005,6 +3005,14 @@ function buildChunkVoxelMesh(cx, cz, segs){
   m.castShadow = true;          // hills have to shade the valleys, or nothing in the world is lit
   m.frustumCulled = true;
   m.name = 'terrain';
+  // THE DRAWN TOP, AS A FUNCTION. The surface is the block top of the grid cell, not
+  // terrainHeight at the point: on a steep bank those differ by metres, which is why the camera
+  // could sit 1.74 m "above the ground" and still be buried in the mesh that is actually drawn.
+  m.userData.groundFn = (wx, wz) => {
+    const i = Math.max(0, Math.min(G-1, Math.floor((wx - x0) / cell) + 1));
+    const j = Math.max(0, Math.min(G-1, Math.floor((wz - z0) / cell) + 1));
+    return H[j*G + i];
+  };
   return m;
 }
 
@@ -6682,36 +6690,194 @@ function updatePlayer(dt){
   let cx = player.x - vx*DIST + sx*SHOULDER;
   let cz = player.z - vz*DIST + sz*SHOULDER;
   let cy = player.y + HEIGHT - vy*DIST;
-  const gh = terrainHeight(cx, cz) + 0.5;
-  if(cy < gh) cy = gh;
-  // pull in when a trunk would sit between the eye and the player
-  {
-    const hx = player.x, hy = player.y + 1.45, hz = player.z;
-    let dx = cx-hx, dz = cz-hz, L = Math.hypot(dx, dz);
-    if(L > 0.001 && typeof _treeGrid === 'function'){
-      const ux = dx/L, uz = dz/L, map = _treeGrid();
-      const gx = Math.floor(hx/9), gz = Math.floor(hz/9);
-      let tMin = 1;
-      for(let ox=-1; ox<=1; ox++) for(let oz=-1; oz<=1; oz++){
-        const arr = map.get((gx+ox)+','+(gz+oz)); if(!arr) continue;
-        for(const t of arr){
-          const px = t.x-hx, pz = t.z-hz;
-          const rr = t.r + 0.30;
-          const proj = px*ux + pz*uz;
-          if(proj < -rr || proj > L + rr) continue;   // a trunk the seat is inside still counts
-          const perp = Math.abs(px*uz - pz*ux);
-          if(perp >= rr) continue;
-          const hit = proj - Math.sqrt(Math.max(0, rr*rr - perp*perp));
-          const frac = Math.max(0.12/L, hit/L);      // as a fraction of the way out
-          if(frac < tMin) tMin = frac;
+  // ---- CAMERA COLLISION ----
+  // The old pull-in only shortened the boom along the line from the head to the seat. When he
+  // stands against a trunk that collapses the lens onto the back of his head, a few centimetres
+  // from bark, and the frame fills with the inside of the wood - which is exactly what he saw
+  // on his phone. It also clamped to the smooth landform height instead of the blocky voxel
+  // ground, so a one-metre step could swallow the lens.
+  // Now: the seat is tested against trunk cylinders and the voxel ground; if the line is not
+  // clear the camera swings around him at the same distance before it ever comes closer.
+  const VG = (typeof voxGround === 'function') ? voxGround : terrainHeight;
+  const hx = player.x, hy = player.y + 1.45, hz = player.z;
+  const LENS = 0.78;                      // a trunk's voxel corners reach 1.41x its collider radius,
+                                          // and at 0.4 m of clearance bark still filled the frame
+  // the terrain test is the LOCAL MAXIMUM of the voxel ground, not the height under the point:
+  // the lens sitting in a notch beside a one-metre wall is still a wall across half the frame
+  // the surface that is actually drawn: the block top of the nearest terrain grid node
+  const _dgv = new THREE.Vector3();
+  function DG(px, pz){
+    if(typeof World !== 'undefined' && World.chunks && World.chunks.size){
+      let best = 1e9, fn = null;
+      for(const g of World.chunks.values()){
+        if(!g) continue;
+        g.traverse(o=>{
+          if(!o.isMesh || !o.userData || !o.userData.groundFn) return;
+          o.getWorldPosition(_dgv);
+          const d = Math.hypot(_dgv.x-px, _dgv.z-pz);
+          if(d < best){ best = d; fn = o.userData.groundFn; }
+        });
+      }
+      if(fn){ window.__dgHits = (window.__dgHits||0) + 1; return fn(px, pz); }
+    }
+    window.__dgMiss = (window.__dgMiss||0) + 1;
+    return VG(px, pz);
+  }
+  function groundMax(px, pz){
+    let m = DG(px, pz);
+    // the chunk meshes are built from a SAMPLED height grid, so voxGround at the point can be
+    // below the drawn surface by up to a block. Sample wide and demand real clearance.
+    m = Math.max(m, DG(px+1.4, pz), DG(px-1.4, pz), DG(px, pz+1.4), DG(px, pz-1.4),
+                    DG(px+1.0, pz+1.0), DG(px-1.0, pz-1.0), DG(px+1.0, pz-1.0), DG(px-1.0, pz+1.0));
+    return m;
+  }
+  // the water surface: a camera under it sees the underside of the river plane, which filled the
+  // whole frame with dark water. The segment test cannot catch it when the head is under too.
+  function waterTop(px, pz){
+    let w = -1e9;
+    if(typeof SEA_Y === 'number') w = Math.max(w, SEA_Y);
+    if(typeof POND_Y === 'number') w = Math.max(w, POND_Y);
+    if(typeof riverInfo === 'function' && typeof riverLevel === 'function'){
+      const ri = riverInfo(px, pz);
+      // the drawn water is much wider than the channel: a plane skirt spreads over the valley
+      if(ri && ri.d < (ri.hw || 0) + 26) w = Math.max(w, riverLevel(ri.t));
+    }
+    return w;
+  }
+  function camBlocked(px, py, pz){
+    if(py < groundMax(px, pz) + 1.10) return true;
+    if(py < waterTop(px, pz) + 0.45) return true;
+    for(let i=0;i<COLLIDERS.length;i++){
+      const c = COLLIDERS[i];
+      // a small radius is a trunk: always in the way. A big radius is a boulder or a bush, and it
+      // only matters while the lens is low enough to be inside it - skipping those outright is why
+      // a boulder could fill half the frame with the camera reporting clear.
+      if(c.r > 0.75){
+        const top = DG(c.x, c.z) + Math.max(1.4, c.r*1.5);
+        if(py > top + 0.35) continue;
+      }
+      const dx = px-c.x, dz = pz-c.z, rr = c.r + LENS;
+      if(dx*dx + dz*dz < rr*rr) return true;
+    }
+    return false;
+  }
+  function camClear(px, py, pz){
+    const n = 5;
+    for(let i=1;i<=n;i++){
+      const t = i/n;
+      if(camBlocked(hx+(px-hx)*t, hy+(py-hy)*t, hz+(pz-hz)*t)) return false;
+    }
+    return true;
+  }
+  // EXACT TEST, against the tree instances that are actually drawn. The collider circles are
+  // approximations: a voxel trunk is a box, so its corners reach 1.41x its radius, and at least
+  // one trunk that filled the lens had no collider the analytic test could see at all. This
+  // raycasts the real instance geometry for the few batches near the lens, and is only reached
+  // when the cheap test cannot rule the seat out.
+  const _camRay = new THREE.Raycaster();
+  const _camO = new THREE.Vector3(), _camD = new THREE.Vector3();
+  function camExactClear(ax, ay, az, bx, by, bz){
+    if(typeof World === 'undefined' || !World.chunks || !World.chunks.size) return true;
+    _camD.set(bx-ax, by-ay, bz-az);
+    const len = _camD.length();
+    if(len < 0.05) return true;
+    _camD.divideScalar(len);
+    _camO.set(ax, ay, az);
+    _camRay.set(_camO, _camD);
+    _camRay.near = 0.04;
+    _camRay.far = len + 0.30;
+    // THE WATER IS ONE MESH AND IT FILLS THE LENS IF THE CAMERA DIPS UNDER IT. The river surface
+    // runs downhill, so a camera on the bank below a bend can sit under the water plane while it
+    // is well above the ground: the whole frame went dark water and I first blamed a trunk.
+    const wm = scene.getObjectByName('water');
+    if(wm && wm.visible && _camRay.intersectObject(wm, false).length) return false;
+    // ONLY THE CHUNK THE LENS IS IN: the merged prop mesh and the terrain mesh are the two things
+    // that can fill the frame from a few centimetres away, and both live in that one group.
+    let near = null, best = 1e9;
+    for(const g of World.chunks.values()){
+      if(!g || !g.position) continue;
+      const d = Math.hypot(g.position.x-bx, g.position.z-bz);
+      if(d < best){ best = d; near = g; }
+    }
+    if(!near) return true;
+    for(const o of near.children){
+      if(o.isInstancedMesh){
+        if(_camRay.intersectObject(o, false).length) return false;
+        continue;
+      }
+      if(o.isMesh && o.geometry && o.geometry.attributes && o.geometry.attributes.position
+         && o.geometry.attributes.position.count > 24){
+        if(_camRay.intersectObject(o, false).length) return false;
+      }
+    }
+    return true;
+  }
+  // THE LENS ITSELF: a boom test only covers the line behind him. What fills the frame is a
+  // surface half a metre IN FRONT of the lens, which no boom test can see. So look forward from
+  // the camera: if there is geometry within a metre, the shot is a wall and the seat is no good.
+  function lensBlocked(px, py, pz, dx, dy, dz){
+    if(typeof World === 'undefined' || !World.chunks || !World.chunks.size) return false;
+    _camD.set(dx, dy, dz).normalize();
+    _camO.set(px, py, pz);
+    _camRay.set(_camO, _camD);
+    _camRay.near = 0.02;
+    _camRay.far = 1.25;
+    let checked = 0;
+    for(const g of World.chunks.values()){
+      if(!g) continue;
+      g.getWorldPosition(_dgv);
+      if(Math.hypot(_dgv.x-px, _dgv.z-pz) > 20) continue;
+      for(const o of g.children){
+        if(o.isInstancedMesh){ if(_camRay.intersectObject(o, false).length) return true; continue; }
+        if(o.isMesh && o.geometry && o.geometry.attributes && o.geometry.attributes.position
+           && o.geometry.attributes.position.count > 24){
+          if(_camRay.intersectObject(o, false).length) return true;
         }
       }
-      if(tMin < 1){ cx = hx + (cx-hx)*tMin; cy = hy + (cy-hy)*tMin; cz = hz + (cz-hz)*tMin; }
+      if(++checked >= 2) break;
+    }
+    return false;
+  }
+  // ground clamp first, on the blocky surface
+  {
+    const gh = groundMax(cx, cz) + 1.10;
+    if(cy < gh) cy = gh;
+  }
+  const vdx = vx, vdy = vy, vdz = vz;
+  if(!camClear(cx, cy, cz) || !camExactClear(hx, hy, hz, cx, cy, cz)
+     || lensBlocked(cx, cy, cz, vdx, vdy, vdz)){
+    let done = false;
+    // swing round the obstruction, keeping the boom length: the seat is never pulled into a trunk
+    for(const a of [0.30,-0.30,0.60,-0.60,0.95,-0.95,1.35,-1.35,1.75,-1.75,2.15,-2.15,2.55,-2.55]){
+      const dx = cx-player.x, dz = cz-player.z;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const nx = player.x + dx*ca - dz*sa;
+      const nz = player.z + dx*sa + dz*ca;
+      const ny = Math.max(cy, groundMax(nx, nz) + 1.10);
+      if(camClear(nx, ny, nz) && camExactClear(hx, hy, hz, nx, ny, nz)
+         && !lensBlocked(nx, ny, nz, vdx, vdy, vdz)){ cx = nx; cy = ny; cz = nz; done = true; break; }
+    }
+    if(!done){
+      // nothing clear at full length: come in, but stop short of his back and lift the lens
+      let tMin = 1;
+      for(const a of [0, 0.35, -0.35, 0.7, -0.7, 1.2, -1.2, 1.7, -1.7]){
+        const dx = cx-player.x, dz = cz-player.z;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const nx = player.x + dx*ca - dz*sa, nz = player.z + dz*sa + dz*ca;
+        for(let t=1; t>=0.28; t-=0.08){
+          const px = hx+(nx-hx)*t, py = hy+(cy-hy)*t, pz = hz+(nz-hz)*t;
+          if(camClear(px, py, pz) && camExactClear(hx, hy, hz, px, py, pz)
+             && !lensBlocked(px, py, pz, vdx, vdy, vdz)){ tMin = t; cx = px; cy = py; cz = pz; break; }
+        }
+        if(tMin < 1) break;
+      }
     }
   }
-  // (a 1.6 m clearance push was tried here and removed: it kept trunks out of the lens but pushed the
-  // camera so far back in a stand that the character shrank to a distant figure and the wood opened
-  // out into a park. The trunk is faded in the bark shader instead, which leaves the framing alone.)
+  // last resort: the lens never ends up under the water surface
+  {
+    const wl = waterTop(cx, cz);
+    if(cy < wl + 0.45) cy = wl + 0.55;
+  }
   camera.position.set(cx, cy, cz);
   // the seat is 3.15 m behind him, but the trunk pull-in and the ground clamp can
   // bring it right up to his back. If it gets inside the body the camera sees the
