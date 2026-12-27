@@ -10508,6 +10508,12 @@ function campCloseScreen(){
 // to the right valley, and the walk from there is the hunt
 function campStartHunt(){
   campCloseScreen();
+  // STARTING A HUNT ALWAYS STARTS IT ALIVE. If he goes down and taps back to camp before the
+  // respawn countdown has run out, the corpse would otherwise be carried into the next hunt:
+  // no movement, no firing, camera still turning. That is a dead game that looks alive.
+  if(typeof player !== 'undefined' && player.dead && typeof playerRespawn === 'function'){
+    try{ playerRespawn(); }catch(e){}
+  }
   campRunStart();
   if(typeof huntRespawnPoint === 'function'){
     const p = huntRespawnPoint();
