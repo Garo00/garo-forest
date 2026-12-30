@@ -1,0 +1,951 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#08080f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>مصمّم المتاهة</title>
+<style>
+:root{
+  --bg:#08080f;--ink:#f3f3fb;--muted:#8f8fa8;--muted2:#a9a9c2;
+  --lime:#c8ff3d;--lime2:#8fdc00;--amber:#ffd34d;--red:#ff4d5e;
+  --surface:#14141f;--surface2:#1c1c2b;--line:#28283c;
+  --wall1:#5d5d85;--wall2:#33334d;--floor:#12121c;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;padding:0}
+body{
+  background:var(--bg);color:var(--ink);
+  font-family:system-ui,-apple-system,"Segoe UI",Tahoma,"Noto Naskh Arabic",Arial,sans-serif;
+  font-weight:600;overflow:hidden;overscroll-behavior:none;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+body::before{
+  content:"";position:fixed;inset:-20% -20% auto -20%;height:60vh;pointer-events:none;
+  background:radial-gradient(60% 60% at 50% 0%,rgba(200,255,61,.09),transparent 70%),
+             radial-gradient(50% 50% at 85% 10%,rgba(255,211,77,.07),transparent 70%);
+  z-index:0;
+}
+#app{
+  position:relative;z-index:1;height:100vh;height:100dvh;
+  display:flex;flex-direction:column;
+  padding:calc(8px + env(safe-area-inset-top)) 10px calc(8px + env(safe-area-inset-bottom));
+  gap:7px;max-width:520px;margin:0 auto;
+}
+/* ---------- top bar ---------- */
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:0 0 auto}
+.title{font-size:16px;font-weight:800;letter-spacing:.01em}
+.title span{color:var(--lime)}
+.sizeBtn{
+  display:flex;align-items:center;gap:6px;border:1px solid var(--line);
+  background:var(--surface);color:var(--muted2);border-radius:10px;
+  padding:6px 10px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;
+}
+.sizeBtn b{color:var(--lime);font-variant-numeric:tabular-nums;font-size:12.5px}
+.sizeBtn:active{background:var(--surface2)}
+/* ---------- tool row ---------- */
+.tools{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;flex:0 0 auto}
+.tool{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  border:1px solid var(--line);background:var(--surface);color:var(--muted2);
+  border-radius:12px;padding:7px 2px 6px;font:inherit;font-size:11.5px;font-weight:700;
+  cursor:pointer;line-height:1;transition:background .12s,border-color .12s,color .12s;
+}
+.tool svg{width:20px;height:20px;display:block}
+.tool.on{background:rgba(200,255,61,.13);border-color:rgba(200,255,61,.55);color:var(--lime)}
+.tool.on[data-tool="wall"]{background:rgba(93,93,133,.28);border-color:rgba(169,169,194,.6);color:#dfdff5}
+.tool.on[data-tool="start"]{background:rgba(77,157,255,.14);border-color:rgba(77,157,255,.6);color:#8cc2ff}
+.tool.on[data-tool="end"]{background:rgba(255,211,77,.13);border-color:rgba(255,211,77,.55);color:var(--amber)}
+.tool:active{transform:scale(.97)}
+/* ---------- grid ---------- */
+.gridwrap{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;position:relative}
+#grid{
+  display:block;touch-action:none;-webkit-user-select:none;user-select:none;
+  border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.06) inset;
+  cursor:crosshair;
+}
+/* ---------- readout ---------- */
+.readout{flex:0 0 auto;display:flex;flex-direction:column;gap:6px}
+.status{
+  display:flex;align-items:center;gap:7px;border-radius:11px;padding:8px 11px;
+  font-size:13px;font-weight:800;border:1px solid;
+}
+.status .dot{width:8px;height:8px;border-radius:99px;flex:0 0 auto}
+.status.ok{background:rgba(200,255,61,.08);border-color:rgba(200,255,61,.3);color:var(--lime)}
+.status.ok .dot{background:var(--lime);box-shadow:0 0 8px var(--lime)}
+.status.bad{background:rgba(255,77,94,.13);border-color:rgba(255,77,94,.6);color:#ff8b96}
+.status.bad .dot{background:var(--red);box-shadow:0 0 8px var(--red)}
+.status.bad{animation:alarm 1.1s ease-in-out infinite}
+@keyframes alarm{0%,100%{box-shadow:0 0 0 rgba(255,77,94,0)}50%{box-shadow:0 0 16px rgba(255,77,94,.35)}}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.stat{
+  background:var(--surface);border:1px solid var(--line);border-radius:11px;
+  padding:6px 4px;text-align:center;line-height:1.15;
+}
+.stat i{display:block;font-style:normal;font-size:10.5px;color:var(--muted);font-weight:700}
+.stat b{display:block;font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:2px}
+/* ---------- buttons ---------- */
+.row{display:grid;gap:6px;flex:0 0 auto}
+.row.four{grid-template-columns:repeat(4,1fr)}
+.row.four .btn{font-size:11.5px;gap:4px;padding-left:2px;padding-right:2px}
+.row.two{grid-template-columns:repeat(2,1fr)}
+.btn{
+  border:1px solid var(--line);background:var(--surface);color:var(--muted2);
+  border-radius:11px;padding:10px 4px;font:inherit;font-size:12px;font-weight:700;
+  cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;
+  min-height:42px;white-space:nowrap;transition:background .12s,border-color .12s,transform .08s;
+}
+.btn svg{width:15px;height:15px;flex:0 0 auto}
+.btn:active{transform:scale(.97);background:var(--surface2)}
+.btn:disabled{opacity:.35;cursor:default;transform:none}
+.btn.primary{background:rgba(200,255,61,.12);border-color:rgba(200,255,61,.45);color:var(--lime)}
+.btn.gold{background:rgba(255,211,77,.1);border-color:rgba(255,211,77,.4);color:var(--amber)}
+.btn.danger:active{border-color:rgba(255,77,94,.6);color:#ff8b96}
+/* ---------- overlay / sheets ---------- */
+.scrim{
+  position:fixed;inset:0;background:rgba(4,4,9,.72);z-index:40;
+  display:none;align-items:flex-end;justify-content:center;backdrop-filter:blur(3px);
+}
+.scrim.on{display:flex}
+.sheet{
+  width:100%;max-width:520px;background:var(--surface);border:1px solid var(--line);
+  border-bottom:0;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));
+  box-shadow:0 -18px 50px rgba(0,0,0,.6);animation:up .18s ease-out;
+  max-height:88vh;overflow:auto;
+}
+@keyframes up{from{transform:translateY(18px);opacity:.6}to{transform:none;opacity:1}}
+.sheet h2{margin:0 0 12px;font-size:15px;font-weight:800}
+.sheet p{margin:0 0 12px;font-size:12.5px;color:var(--muted2);line-height:1.6;font-weight:600}
+.presets{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px}
+.preset{
+  border:1px solid var(--line);background:var(--surface2);color:var(--ink);
+  border-radius:12px;padding:12px 6px;font:inherit;font-size:13px;font-weight:800;
+  cursor:pointer;font-variant-numeric:tabular-nums;
+}
+.preset.on{border-color:rgba(200,255,61,.6);background:rgba(200,255,61,.1);color:var(--lime)}
+.preset:active{transform:scale(.98)}
+.free{display:flex;gap:8px;align-items:flex-end;margin-bottom:14px}
+.field{flex:1;display:flex;flex-direction:column;gap:5px}
+.field label{font-size:11px;color:var(--muted);font-weight:700}
+.field input{
+  width:100%;background:#0b0b13;border:1px solid var(--line);border-radius:10px;
+  color:var(--ink);font:inherit;font-size:15px;font-weight:800;padding:9px 8px;text-align:center;
+  font-variant-numeric:tabular-nums;direction:ltr;
+}
+.field input:focus{outline:none;border-color:rgba(200,255,61,.6)}
+.sheet .btn{min-height:46px;font-size:13px;width:100%}
+.sheet a.btn{text-decoration:none}
+.sheet .close{width:100%;margin-top:8px;background:transparent;border-color:transparent;color:var(--muted)}
+#textOut{
+  width:100%;height:42vh;min-height:150px;background:#0b0b13;border:1px solid var(--line);
+  border-radius:12px;color:var(--ink);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:10.5px;line-height:1.3;padding:9px;direction:ltr;text-align:left;
+  resize:none;-webkit-user-select:text;user-select:text;margin-bottom:10px;
+}
+#pngOut{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line);margin-bottom:10px;background:#0b0b13}
+.toast{
+  position:fixed;left:50%;bottom:calc(102px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(14px);
+  background:#1d1d2b;border:1px solid rgba(200,255,61,.45);color:var(--lime);
+  padding:9px 16px;border-radius:99px;font-size:12.5px;font-weight:800;z-index:30;max-width:88vw;overflow:hidden;text-overflow:ellipsis;
+  opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;white-space:nowrap;
+  box-shadow:0 8px 24px rgba(0,0,0,.5);
+}
+.toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+/* ---------- small screens ---------- */
+@media (max-height:700px){
+  #app{gap:5px;padding-left:8px;padding-right:8px}
+  .tool{padding:5px 2px 4px;font-size:10.5px}
+  .tool svg{width:17px;height:17px}
+  .status{padding:6px 9px;font-size:12px}
+  .stat b{font-size:13.5px}
+  .btn{min-height:38px;padding:7px 3px;font-size:11.5px}
+  .title{font-size:14.5px}
+  .hint{display:none}
+}
+@media (max-height:640px){
+  .toast{bottom:calc(88px + env(safe-area-inset-bottom));font-size:11.5px;padding:7px 13px}
+  #app{gap:4px}
+  .top .title{font-size:13px}
+  .sizeBtn{padding:4px 8px;font-size:11px}
+  .sizeBtn b{font-size:11.5px}
+  .tool{font-size:10px;padding:4px 1px 3px;gap:2px}
+  .tool svg{width:16px;height:16px}
+  .status{padding:5px 8px;font-size:11.5px}
+  .stat{padding:4px 2px}
+  .stat i{font-size:9.5px}
+  .stat b{font-size:12.5px;margin-top:1px}
+  .btn{min-height:34px;padding:5px 2px;font-size:11px}
+  .btn svg{width:13px;height:13px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top">
+    <div class="title">مصمّم <span>المتاهة</span></div>
+    <button class="sizeBtn" id="sizeBtn" type="button" aria-label="بدّل الحجم">
+      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg>
+      <b id="sizeLabel" dir="ltr">15 × 21</b>
+    </button>
+  </div>
+
+  <div class="tools" id="tools">
+    <button class="tool on" data-tool="wall" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1"/><rect x="3" y="14" width="18" height="6" rx="1"/><path d="M9 4v6M15 14v6"/></svg>
+      حجرة
+    </button>
+    <button class="tool" data-tool="floor" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12h7"/></svg>
+      أرضية
+    </button>
+    <button class="tool" data-tool="start" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="6.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="9.5" stroke-opacity=".45"/></svg>
+      البداية
+    </button>
+    <button class="tool" data-tool="end" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 5h11l-2.5 3.5L17 12H6z" fill="currentColor" stroke="none"/></svg>
+      الراية
+    </button>
+  </div>
+
+  <div class="gridwrap" id="gridwrap">
+    <canvas id="grid" width="300" height="420"></canvas>
+  </div>
+
+  <div class="readout">
+    <div class="status ok" id="status"><span class="dot"></span><span id="statusText">البداية كتوصل للراية</span></div>
+    <div class="stats">
+      <div class="stat"><i>أقصر طريق</i><b id="sPath">0</b></div>
+      <div class="stat"><i>طرق مسدودة</i><b id="sDead">0</b></div>
+      <div class="stat"><i>خانات محلولة</i><b id="sOpen">0</b></div>
+    </div>
+  </div>
+
+  <div class="row four">
+    <button class="btn" id="btnBorder" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><rect x="8.5" y="8.5" width="7" height="7" rx="1" stroke-dasharray="2 2"/></svg>
+      إطار
+    </button>
+    <button class="btn danger" id="btnClear" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/></svg>
+      مسح الكل
+    </button>
+    <button class="btn" id="btnUndo" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7L4 12l5 5"/><path d="M4 12h9a6 6 0 016 6v1"/></svg>
+      تراجع
+    </button>
+    <button class="btn danger" id="btnReset" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v6h6"/><path d="M20 20v-6h-6"/><path d="M20 9A8 8 0 006.3 5.7L4 10M4 15a8 8 0 0013.7 3.3L20 14"/></svg>
+      من جديد
+    </button>
+  </div>
+
+  <div class="row two">
+    <button class="btn primary" id="btnCopy" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V5.5A1.5 1.5 0 0013.5 4h-8A1.5 1.5 0 004 5.5v8A1.5 1.5 0 005.5 15H9"/></svg>
+      نسخ الشبكة
+    </button>
+    <button class="btn gold" id="btnPng" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M4 19h16"/></svg>
+      حمّل الصورة
+    </button>
+  </div>
+</div>
+
+<!-- ===== sheets ===== -->
+<div class="scrim" id="sizeScrim">
+  <div class="sheet">
+    <h2>حجم الشبكة</h2>
+    <div class="presets" id="presets">
+      <button class="preset" data-c="11" data-r="15" type="button" dir="ltr">11 × 15</button>
+      <button class="preset" data-c="13" data-r="19" type="button" dir="ltr">13 × 19</button>
+      <button class="preset" data-c="15" data-r="21" type="button" dir="ltr">15 × 21</button>
+      <button class="preset" data-c="free" data-r="0" type="button">مخصّص</button>
+    </div>
+    <div class="free" id="freeRow">
+      <div class="field"><label for="inCols">العرض (أعمدة)</label><input id="inCols" type="number" inputmode="numeric" min="5" max="40" value="15"></div>
+      <div class="field"><label for="inRows">الطول (صفوف)</label><input id="inRows" type="number" inputmode="numeric" min="5" max="40" value="21"></div>
+    </div>
+    <button class="btn primary" id="btnApplySize" type="button">تطبيق الحجم</button>
+    <button class="btn close" id="sizeClose" type="button">سدّ</button>
+  </div>
+</div>
+
+<div class="scrim" id="confirmScrim">
+  <div class="sheet">
+    <h2 id="confirmTitle">غادي يضيع اللي درت</h2>
+    <p id="confirmText">واش بغيت تكمل؟ ما تقدرش ترجع من بعد.</p>
+    <button class="btn primary" id="confirmYes" type="button">نعم، كمّل</button>
+    <button class="btn close" id="confirmNo" type="button">لا، رجع</button>
+  </div>
+</div>
+
+<div class="scrim" id="textScrim">
+  <div class="sheet">
+    <h2>الشبكة بالنص</h2>
+    <p>هادي هي الشبكة: 1 = حجرة، 0 = محلول. كل سطر هو صف.</p>
+    <textarea id="textOut" readonly spellcheck="false"></textarea>
+    <button class="btn primary" id="btnCopy2" type="button">نسخ</button>
+    <button class="btn close" id="textClose" type="button">سدّ</button>
+  </div>
+</div>
+
+<div class="scrim" id="pngScrim">
+  <div class="sheet">
+    <h2>الصورة</h2>
+    <p>إلا ما تحمّلتش بوحدها، دير ضغطة طويلة على الصورة وسجّلها فالصور.</p>
+    <img id="pngOut" alt="المتاهة">
+    <a class="btn gold" id="btnPngSave" href="#" download="maze.png" type="button">حمّل</a>
+    <button class="btn close" id="pngClose" type="button">سدّ</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var DEF_COLS = 15, DEF_ROWS = 21, KEY = 'fakh-maze-v1', MAX_HIST = 60;
+  var MIN_SIDE = 5, MAX_SIDE = 40;
+
+  var cols = DEF_COLS, rows = DEF_ROWS;
+  var cells = new Uint8Array(cols * rows);
+  var start = 0, end = 0;
+  var tool = 'wall';
+  var hist = [];
+  var cell = 20;
+
+  var canvas = document.getElementById('grid');
+  var ctx = canvas.getContext('2d');
+  var wrap = document.getElementById('gridwrap');
+  var statusEl = document.getElementById('status');
+  var statusText = document.getElementById('statusText');
+  var sPath = document.getElementById('sPath');
+  var sDead = document.getElementById('sDead');
+  var sOpen = document.getElementById('sOpen');
+  var sizeLabel = document.getElementById('sizeLabel');
+  var toastEl = document.getElementById('toast');
+  var btnUndo = document.getElementById('btnUndo');
+
+  var painting = false, lastIdx = -1, strokeChanged = false, dragging = false;
+  var toastTimer = 0;
+
+  /* ---------- index helpers ---------- */
+  function idx(x, y) { return y * cols + x; }
+  function cx(i) { return i % cols; }
+  function cy(i) { return (i / cols) | 0; }
+  function isStart(i) { return i === start; }
+  function isEnd(i) { return i === end; }
+
+  /* ---------- defaults ---------- */
+  function defaultStart(c, r) { return idx(Math.min(1, c - 1), Math.min(1, r - 1)); }
+  function defaultEnd(c, r) { return idx(Math.max(c - 2, 0), Math.max(r - 2, 0)); }
+
+  function blankGrid(c, r) {
+    cols = c; rows = r;
+    cells = new Uint8Array(c * r);
+    start = defaultStart(c, r);
+    end = defaultEnd(c, r);
+    cells[start] = 0; cells[end] = 0;
+  }
+
+  /* ---------- storage ---------- */
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({
+        c: cols, r: rows, s: start, e: end, g: gridString()
+      }));
+    } catch (e) {}
+  }
+  function gridString() {
+    var out = '', y, x, i;
+    for (y = 0; y < rows; y++) {
+      for (x = 0; x < cols; x++) { i = y * cols + x; out += cells[i] ? '1' : '0'; }
+      if (y < rows - 1) out += '\n';
+    }
+    return out;
+  }
+  function load() {
+    var raw, d, g, i, c, r, n;
+    try { raw = localStorage.getItem(KEY); } catch (e) { return false; }
+    if (!raw) return false;
+    try { d = JSON.parse(raw); } catch (e) { return false; }
+    if (!d || !d.c || !d.r || typeof d.g !== 'string') return false;
+    c = d.c | 0; r = d.r | 0;
+    if (c < MIN_SIDE || c > MAX_SIDE || r < MIN_SIDE || r > MAX_SIDE) return false;
+    n = c * r;
+    g = new Uint8Array(n);
+    var flat = String(d.g).replace(/[^01]/g, '');
+    if (flat.length !== n) return false;
+    for (i = 0; i < n; i++) g[i] = flat.charCodeAt(i) === 49 ? 1 : 0;
+    if (g.length !== n) return false;
+    cols = c; rows = r; cells = g;
+    start = (d.s | 0) >= 0 && (d.s | 0) < n ? (d.s | 0) : defaultStart(c, r);
+    end = (d.e | 0) >= 0 && (d.e | 0) < n ? (d.e | 0) : defaultEnd(c, r);
+    cells[start] = 0; cells[end] = 0;
+    return true;
+  }
+
+  /* ---------- toast ---------- */
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('on'); }, 1400);
+  }
+
+  /* ---------- geometry ---------- */
+  function fit() {
+    var w = wrap.clientWidth, h = wrap.clientHeight;
+    var byW = (w - 2) / cols, byH = (h - 2) / rows;
+    cell = Math.floor(Math.min(byW, byH));
+    if (cell < 4) cell = 4;
+    var cw = cell * cols, ch = cell * rows;
+    var dpr = Math.min(window.devicePixelRatio || 1, 3);
+    canvas.style.width = cw + 'px';
+    canvas.style.height = ch + 'px';
+    canvas.width = Math.round(cw * dpr);
+    canvas.height = Math.round(ch * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    render();
+  }
+
+  /* ---------- render ---------- */
+  var wallGrad = null;
+  function render() {
+    var W = cols * cell, H = rows * cell, x, y, i, px, py;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#0b0b13';
+    ctx.fillRect(0, 0, W, H);
+    wallGrad = ctx.createLinearGradient(0, 0, 0, H);
+    wallGrad.addColorStop(0, '#4e4e74');
+    wallGrad.addColorStop(.5, '#414166');
+    wallGrad.addColorStop(1, '#33334d');
+    for (y = 0; y < rows; y++) {
+      for (x = 0; x < cols; x++) {
+        i = y * cols + x;
+        px = x * cell; py = y * cell;
+        if (cells[i]) {
+          ctx.fillStyle = wallGrad;
+          ctx.fillRect(px, py, cell, cell);
+        } else {
+          ctx.fillStyle = '#12121c';
+          ctx.fillRect(px, py, cell, cell);
+        }
+      }
+    }
+    if (cell >= 9) {
+      ctx.strokeStyle = 'rgba(255,255,255,.045)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (x = 1; x < cols; x++) { ctx.moveTo(x * cell + .5, 0); ctx.lineTo(x * cell + .5, H); }
+      for (y = 1; y < rows; y++) { ctx.moveTo(0, y * cell + .5); ctx.lineTo(W, y * cell + .5); }
+      ctx.stroke();
+    }
+    drawStart(); drawEnd();
+  }
+
+  function drawStart() {
+    var x = cx(start) * cell + cell / 2, y = cy(start) * cell + cell / 2;
+    var r = Math.max(2.5, cell * 0.29);
+    ctx.save();
+    ctx.shadowColor = 'rgba(77,157,255,.95)';
+    ctx.shadowBlur = Math.max(4, cell * 0.6);
+    ctx.fillStyle = '#4d9dff';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = 'rgba(220,238,255,.95)';
+    ctx.beginPath(); ctx.arc(x - r * .3, y - r * .3, r * .32, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function drawEnd() {
+    var bx = cx(end) * cell, by = cy(end) * cell;
+    var px = bx + cell * 0.3, top = by + cell * 0.16, bot = by + cell * 0.86;
+    var lw = Math.max(1.4, cell * 0.085);
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,211,77,.8)';
+    ctx.shadowBlur = Math.max(3, cell * 0.45);
+    ctx.strokeStyle = '#ffd34d';
+    ctx.lineWidth = lw;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(px, top); ctx.lineTo(px, bot); ctx.stroke();
+    ctx.fillStyle = '#ffd34d';
+    ctx.beginPath();
+    ctx.moveTo(px, top - lw * .3);
+    ctx.lineTo(px + cell * 0.46, top + cell * 0.16);
+    ctx.lineTo(px, top + cell * 0.33);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  /* ---------- history ---------- */
+  function snapshot() {
+    return { c: cols, r: rows, g: cells.slice(), s: start, e: end };
+  }
+  function pushHistory() {
+    hist.push(snapshot());
+    if (hist.length > MAX_HIST) hist.shift();
+    updateUndo();
+  }
+  function updateUndo() { btnUndo.disabled = hist.length === 0; }
+  function undo() {
+    if (!hist.length) return;
+    var s = hist.pop();
+    var sizeChanged = (s.c !== cols || s.r !== rows);
+    cols = s.c; rows = s.r; cells = s.g; start = s.s; end = s.e;
+    if (sizeChanged) { fit(); } else { render(); }
+    updateReadout(); updateUndo(); save(); syncSizeLabel();
+  }
+
+  /* ---------- painting ---------- */
+  function cellAt(ev) {
+    var r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return -1;
+    var x = Math.floor((ev.clientX - r.left) / (r.width / cols));
+    var y = Math.floor((ev.clientY - r.top) / (r.height / rows));
+    if (x < 0 || y < 0 || x >= cols || y >= rows) return -1;
+    return y * cols + x;
+  }
+
+  function applyCell(i) {
+    if (i < 0) return;
+    if (tool === 'wall') {
+      if (i === start || i === end) {
+        if (!strokeWarned) { strokeWarned = true; toast('البداية والراية ما يولّوش حجرة'); }
+        return;
+      }
+      if (cells[i] !== 1) { cells[i] = 1; strokeChanged = true; }
+    } else if (tool === 'floor') {
+      if (cells[i] !== 0) { cells[i] = 0; strokeChanged = true; }
+    }
+  }
+
+  function setStart(i) {
+    if (i < 0 || i === start) return;
+    if (i === end) { toast('هاد الخانة فيها الراية'); return; }
+    start = i; cells[i] = 0; strokeChanged = true;
+  }
+  function setEnd(i) {
+    if (i < 0 || i === end) return;
+    if (i === start) { toast('هاد الخانة فيها البداية'); return; }
+    end = i; cells[i] = 0; strokeChanged = true;
+  }
+
+  function paintRun(a, b) {
+    var x0 = cx(a), y0 = cy(a), x1 = cx(b), y1 = cy(b);
+    var dx = x1 - x0, dy = y1 - y0;
+    var n = Math.max(Math.abs(dx), Math.abs(dy));
+    if (!n) { applyCell(b); return; }
+    var i, x, y, px = x0, py = y0;
+    for (i = 1; i <= n; i++) {
+      x = Math.round(x0 + dx * i / n);
+      y = Math.round(y0 + dy * i / n);
+      if (x !== px && y !== py) { applyCell(idx(x, py)); applyCell(idx(px, y)); }
+      applyCell(idx(x, y));
+      px = x; py = y;
+    }
+  }
+
+  var strokeWarned = false;
+
+  function onDown(ev) {
+    if (ev.button !== undefined && ev.button !== 0) return;
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    var i = cellAt(ev);
+    if (i < 0) return;
+    ev.preventDefault();
+    painting = true; lastIdx = i; strokeChanged = false; strokeWarned = false;
+    pushHistory();
+    try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+    if (tool === 'start') { setStart(i); }
+    else if (tool === 'end') { setEnd(i); }
+    else { applyCell(i); }
+    render(); updateReadout(); save();
+  }
+
+  function onMove(ev) {
+    if (!painting) return;
+    if (tool === 'start' || tool === 'end') return;
+    var i = cellAt(ev);
+    if (i < 0 || i === lastIdx) return;
+    ev.preventDefault();
+    var pts = (ev.getCoalescedEvents ? ev.getCoalescedEvents() : null);
+    if (pts && pts.length > 1) {
+      var k, j;
+      for (k = 0; k < pts.length; k++) {
+        j = cellAt(pts[k]);
+        if (j >= 0 && j !== lastIdx) { paintRun(lastIdx, j); lastIdx = j; }
+      }
+    } else {
+      paintRun(lastIdx, i);
+      lastIdx = i;
+    }
+    render(); updateReadout(); save();
+  }
+
+  function onUp(ev) {
+    if (!painting) return;
+    painting = false; lastIdx = -1;
+    try { if (ev && ev.pointerId !== undefined) canvas.releasePointerCapture(ev.pointerId); } catch (e) {}
+    if (!strokeChanged) { hist.pop(); updateUndo(); }
+    else { updateReadout(); save(); }
+  }
+
+  canvas.addEventListener('pointerdown', onDown);
+  canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerup', onUp);
+  canvas.addEventListener('pointercancel', onUp);
+  canvas.addEventListener('lostpointercapture', onUp);
+  canvas.addEventListener('touchstart', function (e) { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  /* ---------- analysis ---------- */
+  function analyze() {
+    var n = cols * rows, i, x, y, k, nb, open = 0, dead = 0, head = 0, tail = 0;
+    var dist = new Int32Array(n);
+    var q = new Int32Array(n);
+    for (i = 0; i < n; i++) dist[i] = -1;
+    for (i = 0; i < n; i++) if (!cells[i]) open++;
+    for (y = 0; y < rows; y++) {
+      for (x = 0; x < cols; x++) {
+        i = y * cols + x;
+        if (cells[i]) continue;
+        k = 0;
+        if (x > 0 && !cells[i - 1]) k++;
+        if (x < cols - 1 && !cells[i + 1]) k++;
+        if (y > 0 && !cells[i - cols]) k++;
+        if (y < rows - 1 && !cells[i + cols]) k++;
+        if (k === 1 && i !== start && i !== end) dead++;
+      }
+    }
+    dist[start] = 0; q[tail++] = start;
+    while (head < tail) {
+      i = q[head++];
+      x = i % cols; y = (i / cols) | 0;
+      var cand = [];
+      if (x > 0) cand.push(i - 1);
+      if (x < cols - 1) cand.push(i + 1);
+      if (y > 0) cand.push(i - cols);
+      if (y < rows - 1) cand.push(i + cols);
+      for (k = 0; k < cand.length; k++) {
+        nb = cand[k];
+        if (cells[nb] || dist[nb] >= 0) continue;
+        dist[nb] = dist[i] + 1;
+        q[tail++] = nb;
+      }
+    }
+    return { connected: dist[end] >= 0, steps: dist[end], dead: dead, open: open };
+  }
+
+  function updateReadout() {
+    var a = analyze();
+    if (a.connected) {
+      statusEl.className = 'status ok';
+      statusText.textContent = 'البداية كتوصل للراية';
+      sPath.textContent = a.steps === 0 ? '0' : String(a.steps);
+    } else {
+      statusEl.className = 'status bad';
+      statusText.textContent = 'ما كاين حتى طريق! البداية مقطوعة على الراية';
+      sPath.textContent = '—';
+    }
+    sDead.textContent = String(a.dead);
+    sOpen.textContent = String(a.open);
+  }
+
+  /* ---------- confirm sheet ---------- */
+  var confirmYes = null;
+  var confirmScrim = document.getElementById('confirmScrim');
+  function askConfirm(title, text, yesLabel, onYes) {
+    document.getElementById('confirmTitle').textContent = title;
+    document.getElementById('confirmText').textContent = text;
+    document.getElementById('confirmYes').textContent = yesLabel;
+    confirmYes = onYes;
+    confirmScrim.classList.add('on');
+  }
+  document.getElementById('confirmNo').onclick = function () {
+    confirmScrim.classList.remove('on'); confirmYes = null;
+  };
+  document.getElementById('confirmYes').onclick = function () {
+    confirmScrim.classList.remove('on');
+    var fn = confirmYes; confirmYes = null;
+    if (fn) fn();
+  };
+
+  function isDirty() {
+    var i, n = cols * rows;
+    if (start !== defaultStart(cols, rows) || end !== defaultEnd(cols, rows)) return true;
+    for (i = 0; i < n; i++) if (cells[i]) return true;
+    return false;
+  }
+
+  /* ---------- grid actions ---------- */
+  function clearAll() {
+    var i, n = cols * rows;
+    pushHistory();
+    for (i = 0; i < n; i++) cells[i] = 1;
+    cells[start] = 0; cells[end] = 0;
+    render(); updateReadout(); save();
+    toast('ولّات كلها حجر');
+  }
+
+  function fillBorder() {
+    var x, y, i;
+    pushHistory();
+    for (x = 0; x < cols; x++) {
+      i = idx(x, 0); if (i !== start && i !== end) cells[i] = 1;
+      i = idx(x, rows - 1); if (i !== start && i !== end) cells[i] = 1;
+    }
+    for (y = 0; y < rows; y++) {
+      i = idx(0, y); if (i !== start && i !== end) cells[i] = 1;
+      i = idx(cols - 1, y); if (i !== start && i !== end) cells[i] = 1;
+    }
+    render(); updateReadout(); save();
+    toast('دار الإطار');
+  }
+
+  function resetAll() {
+    pushHistory();
+    blankGrid(DEF_COLS, DEF_ROWS);
+    fit(); updateReadout(); save(); syncSizeLabel();
+    toast('رجعنا للشبكة الأولى');
+  }
+
+  document.getElementById('btnClear').onclick = function () {
+    if (isDirty()) askConfirm('غادي تعمّر كلشي بالحجر', 'كل الخانات غادي يولّو حجر. تقدر ترجع بـ«تراجع».', 'نعم، عمّر', clearAll);
+    else clearAll();
+  };
+  document.getElementById('btnBorder').onclick = fillBorder;
+  btnUndo.onclick = undo;
+  document.getElementById('btnReset').onclick = function () {
+    if (isDirty()) askConfirm('غادي ترجع من جديد', 'كلشي غادي يضيع وترجع لشبكة 15 × 21 خاوية.', 'نعم، من جديد', resetAll);
+    else resetAll();
+  };
+
+  /* ---------- tools ---------- */
+  var toolBtns = document.querySelectorAll('.tool');
+  function setTool(t) {
+    tool = t;
+    var i;
+    for (i = 0; i < toolBtns.length; i++) toolBtns[i].classList.toggle('on', toolBtns[i].getAttribute('data-tool') === t);
+  }
+  for (var tb = 0; tb < toolBtns.length; tb++) {
+    toolBtns[tb].onclick = function () { setTool(this.getAttribute('data-tool')); };
+  }
+
+  /* ---------- size sheet ---------- */
+  var sizeScrim = document.getElementById('sizeScrim');
+  var inCols = document.getElementById('inCols');
+  var inRows = document.getElementById('inRows');
+  var presetBtns = document.querySelectorAll('.preset');
+
+  function syncSizeLabel() {
+    sizeLabel.textContent = cols + ' × ' + rows;
+    inCols.value = cols; inRows.value = rows;
+    var i, b, on, any = false, freeBtn = null;
+    for (i = 0; i < presetBtns.length; i++) {
+      b = presetBtns[i];
+      if (b.getAttribute('data-c') === 'free') { freeBtn = b; continue; }
+      on = (parseInt(b.getAttribute('data-c'), 10) === cols) && (parseInt(b.getAttribute('data-r'), 10) === rows);
+      if (on) any = true;
+      b.classList.toggle('on', on);
+    }
+    if (freeBtn) freeBtn.classList.toggle('on', !any);
+  }
+
+  function applySizeNow(c, r) {
+    if (c === cols && r === rows) { sizeScrim.classList.remove('on'); return; }
+    pushHistory();
+    blankGrid(c, r);
+    sizeScrim.classList.remove('on');
+    fit(); updateReadout(); save(); syncSizeLabel();
+    toast('تبدّل الحجم');
+  }
+
+  function requestSize(c, r) {
+    c = Math.max(MIN_SIDE, Math.min(MAX_SIDE, c | 0));
+    r = Math.max(MIN_SIDE, Math.min(MAX_SIDE, r | 0));
+    if (c === cols && r === rows) { sizeScrim.classList.remove('on'); return; }
+    if (isDirty()) {
+      sizeScrim.classList.remove('on');
+      askConfirm('غادي يضيع اللي درت',
+        'باش تبدّل لحجم جديد (' + c + ' عرض و ' + r + ' طول)، الشبكة الحالية غادي تتفرّغ. واش نكمل؟',
+        'نعم، بدّل', function () { applySizeNow(c, r); });
+    } else {
+      applySizeNow(c, r);
+    }
+  }
+
+  document.getElementById('sizeBtn').onclick = function () {
+    syncSizeLabel();
+    sizeScrim.classList.add('on');
+  };
+  document.getElementById('sizeClose').onclick = function () { sizeScrim.classList.remove('on'); };
+  for (var pb = 0; pb < presetBtns.length; pb++) {
+    presetBtns[pb].onclick = function () {
+      var c = this.getAttribute('data-c'), r = this.getAttribute('data-r');
+      if (c === 'free') {
+        inCols.focus(); inCols.select();
+        toast('كتب العرض والطول ومن بعد «تطبيق»');
+        return;
+      }
+      requestSize(parseInt(c, 10), parseInt(r, 10));
+    };
+  }
+  document.getElementById('btnApplySize').onclick = function () {
+    requestSize(parseInt(inCols.value, 10) || cols, parseInt(inRows.value, 10) || rows);
+  };
+
+  /* ---------- copy as text ---------- */
+  var textScrim = document.getElementById('textScrim');
+  var textOut = document.getElementById('textOut');
+
+  var btnCopy2 = document.getElementById('btnCopy2');
+  var copyTimer = 0;
+  function copyText(txt) {
+    var done = function (ok) {
+      btnCopy2.textContent = ok ? 'تنسخ ✓' : 'ما قدرناش ننسخو';
+      btnCopy2.style.color = ok ? 'var(--lime)' : 'var(--red)';
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(function () {
+        btnCopy2.textContent = 'نسخ';
+        btnCopy2.style.color = '';
+      }, 1600);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(function () { done(true); }, function () { legacyCopy(txt, done); });
+    } else { legacyCopy(txt, done); }
+  }
+  function legacyCopy(txt, done) {
+    var ok = false;
+    try {
+      textOut.value = txt;
+      textOut.focus(); textOut.select();
+      textOut.setSelectionRange(0, txt.length);
+      ok = document.execCommand('copy');
+    } catch (e) { ok = false; }
+    done(ok);
+  }
+
+  document.getElementById('btnCopy').onclick = function () {
+    var txt = gridString();
+    textOut.value = txt;
+    textScrim.classList.add('on');
+    copyText(txt);
+  };
+  document.getElementById('btnCopy2').onclick = function () { copyText(gridString()); };
+  document.getElementById('textClose').onclick = function () { textScrim.classList.remove('on'); };
+
+  /* ---------- png ---------- */
+  var pngScrim = document.getElementById('pngScrim');
+  var pngOut = document.getElementById('pngOut');
+  var pngSave = document.getElementById('btnPngSave');
+  var pngUrl = null;
+
+  function exportCell() {
+    var base = Math.max(18, Math.min(26, cell));
+    return Math.round(base * 3);
+  }
+
+  function renderExport(c2, px) {
+    var W = cols * px, H = rows * px, x, y, i, g, bx, by;
+    c2.fillStyle = '#0b0b13';
+    c2.fillRect(0, 0, W, H);
+    g = c2.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#4e4e74');
+    g.addColorStop(.5, '#414166');
+    g.addColorStop(1, '#33334d');
+    for (y = 0; y < rows; y++) {
+      for (x = 0; x < cols; x++) {
+        i = y * cols + x;
+        c2.fillStyle = cells[i] ? g : '#12121c';
+        c2.fillRect(x * px, y * px, px, px);
+      }
+    }
+    bx = cx(start) * px + px / 2; by = cy(start) * px + px / 2;
+    c2.save();
+    c2.shadowColor = 'rgba(77,157,255,.95)'; c2.shadowBlur = px * 0.55;
+    c2.fillStyle = '#4d9dff';
+    c2.beginPath(); c2.arc(bx, by, px * 0.3, 0, Math.PI * 2); c2.fill();
+    c2.restore();
+    c2.fillStyle = 'rgba(220,238,255,.95)';
+    c2.beginPath(); c2.arc(bx - px * .09, by - px * .09, px * .095, 0, Math.PI * 2); c2.fill();
+
+    var fx = cx(end) * px, fy = cy(end) * px;
+    var poleX = fx + px * 0.3, top = fy + px * 0.15, bot = fy + px * 0.87;
+    c2.save();
+    c2.shadowColor = 'rgba(255,211,77,.8)'; c2.shadowBlur = px * 0.4;
+    c2.strokeStyle = '#ffd34d'; c2.lineWidth = Math.max(2, px * 0.085); c2.lineCap = 'round';
+    c2.beginPath(); c2.moveTo(poleX, top); c2.lineTo(poleX, bot); c2.stroke();
+    c2.fillStyle = '#ffd34d';
+    c2.beginPath();
+    c2.moveTo(poleX, top);
+    c2.lineTo(poleX + px * 0.47, top + px * 0.17);
+    c2.lineTo(poleX, top + px * 0.34);
+    c2.closePath(); c2.fill();
+    c2.restore();
+  }
+
+  document.getElementById('btnPng').onclick = function () {
+    var px = exportCell();
+    var c2 = document.createElement('canvas');
+    c2.width = cols * px; c2.height = rows * px;
+    renderExport(c2.getContext('2d'), px);
+    if (pngUrl) { URL.revokeObjectURL(pngUrl); pngUrl = null; }
+    var done = function (url) {
+      pngUrl = url;
+      pngOut.src = url;
+      pngSave.href = url;
+      pngSave.setAttribute('download', 'maze-' + cols + 'x' + rows + '.png');
+      pngScrim.classList.add('on');
+      try { pngSave.click(); } catch (e) {}
+      toast('تسنّات الصورة');
+    };
+    if (c2.toBlob) {
+      c2.toBlob(function (b) {
+        if (!b) { done(c2.toDataURL('image/png')); return; }
+        done(URL.createObjectURL(b));
+      }, 'image/png');
+    } else {
+      done(c2.toDataURL('image/png'));
+    }
+  };
+  document.getElementById('pngClose').onclick = function () { pngScrim.classList.remove('on'); };
+
+  /* ---------- boot ---------- */
+  function syncAll() { syncSizeLabel(); updateUndo(); }
+
+  var restored = false;
+  try { restored = load(); } catch (e) { restored = false; }
+  if (!restored) blankGrid(DEF_COLS, DEF_ROWS);
+  document.body.style.touchAction = 'manipulation';
+  syncAll();
+  fit();
+  updateReadout();
+  if (restored && isDirty()) toast('لقيت الخدمة اللي درت قبل');
+
+  var rz = 0;
+  function onResize() { clearTimeout(rz); rz = setTimeout(fit, 120); }
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onResize);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
+
+  /* test hooks */
+  window.__MZ = {
+    state: function () { return { cols: cols, rows: rows, start: start, end: end, cells: Array.prototype.slice.call(cells), cell: cell, tool: tool, hist: hist.length }; },
+    grid: gridString,
+    analyze: analyze,
+    setTool: setTool,
+    doUndo: undo,
+    cellAt: cellAt,
+    rect: function () { var r = canvas.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; }
+  };
+})();
+</script>
+</body>
+</html>
